@@ -1,0 +1,169 @@
+// Copyright 2026 The fast-float2-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The fast path: one pass over the text reads the sign, the digits and the exponent, and when the digits are few and
+//! the exponent is small, one multiplication or division by an exact power of ten gives the float. Otherwise it gives
+//! up, and the text is read by the standard library.
+
+use crate::scan::{is_at, sign_at};
+
+ghost { from RattleIeee.Float use binary32, binary64 };
+ghost { from std.Option use none, some };
+
+/// The powers of ten that are exact in an `f64`, from 1 to 10 ^ 22.
+const POWERS64: [f64; 23] = [
+    1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19,
+    1e20, 1e21, 1e22,
+];
+
+/// The powers of ten that are exact in an `f32`, from 1 to 10 ^ 10.
+const POWERS32: [f32; 11] = [1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10];
+
+/// The digits from `from` on, read after `start`: where they end, and their value. None if the value would pass
+/// 10 ^ 18.
+fn digits_value(s: &[u8], from: usize, start: u64) -> Option<(usize, u64)>
+    requires { from ≤ length s.now }
+    requires { start < 10 ^ 18 }
+    ensures {
+        (i v : ℕ) → result ≡ Some (i, v)
+          → (i ≡ from + specs.digits_len (drop from s.now)) × (v ≡ specs.lead_value start (drop from s.now))
+            × (v < 10 ^ 18) × (i ≤ length s.now)
+    }
+{
+    let mut i = from;
+    let mut value = start;
+    while i < s.len() && s[i].is_ascii_digit() {
+        if value >= 100_000_000_000_000_000 {
+            return None;
+        }
+        value = value * 10 + (s[i] - b'0') as u64;
+        i += 1;
+    }
+    Some((i, value))
+}
+
+/// The exponent that begins at `at`: its length, and the powers of ten up and down. None if it is too long to read.
+fn exponent_value(s: &[u8], at: usize) -> Option<(usize, usize, usize)>
+    requires { at ≤ length s.now }
+    ensures {
+        (n up down : ℕ) → result ≡ Some (n, up, down)
+          → (n ≡ specs.exponent_len (drop at s.now)) × (specs.exponent (take n (drop at s.now)) ≡ some (up, down))
+            × (at + n ≤ length s.now)
+    }
+{
+    if at < s.len() && s[at].to_ascii_lowercase() == b'e' {
+        let sign = sign_at(s, at + 1);
+        match digits_value(s, at + 1 + sign, 0) {
+            None => return None,
+            Some((end, e)) => {
+                if end > at + 1 + sign {
+                    if is_at(s, at + 1, b'-') {
+                        return Some((end - at, 0, e as usize));
+                    }
+                    return Some((end - at, e as usize, 0));
+                }
+            }
+        }
+    }
+    Some((0, 0, 0))
+}
+
+/// What one pass reads: the length of the float, the value of its digits, the powers of ten up and down, and whether
+/// a minus comes first. None if it is a name, has no digits, or has too many.
+fn read(s: &[u8]) -> Option<(usize, u64, usize, usize, bool)>
+    ensures {
+        (n m up down : ℕ) (negative : Bool) → result ≡ Some (n, m, up, down, negative)
+          → (specs.float_len s.now ≡ some n)
+            × (specs.number (specs.without_sign (take n s.now)) ≡ some (specs.decimal m up down))
+            × (negative ≡ specs.begins specs.minus (take n s.now))
+            × (n ≤ length s.now)
+    }
+{
+    let sign = sign_at(s, 0);
+    match digits_value(s, sign, 0) {
+        None => None,
+        Some((whole_end, whole)) => {
+            let point = if is_at(s, whole_end, b'.') { 1 } else { 0 };
+            match digits_value(s, whole_end + point, whole) {
+                None => None,
+                Some((fraction_end, m)) => {
+                    let places = fraction_end - (whole_end + point);
+                    if (whole_end - sign) + places == 0 {
+                        return None;
+                    }
+                    match exponent_value(s, fraction_end) {
+                        None => None,
+                        Some((e, up, down)) => {
+                            if down > 1_000_000 {
+                                return None;
+                            }
+                            Some((fraction_end + e, m, up, places + down, is_at(s, 0, b'-')))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The float of a text by the fast path, and its length, or None.
+pub(crate) fn fast64(s: &[u8]) -> Option<(Option<f64>, usize)>
+    ensures {
+        (r : Option specs.Float) (n : ℕ) → result ≡ Some (r, n)
+          → (specs.float_len s.now ≡ some n) × (n ≤ length s.now)
+            × ((x : specs.Float) → r ≡ Some x → specs.float_of binary64 (take n s.now) ≡ some x)
+    }
+{
+    match read(s) {
+        None => None,
+        Some((n, m, up, down, negative)) => {
+            if m > 9_007_199_254_740_992 {
+                return Some((None, n));
+            }
+            let x = m as f64;
+            let size = if up >= down {
+                if up - down > 22 {
+                    return Some((None, n));
+                }
+                x * POWERS64[up - down]
+            } else {
+                if down - up > 22 {
+                    return Some((None, n));
+                }
+                x / POWERS64[down - up]
+            };
+            if negative { Some((Some(-size), n)) } else { Some((Some(size), n)) }
+        }
+    }
+}
+
+/// The same for `f32`.
+pub(crate) fn fast32(s: &[u8]) -> Option<(Option<f32>, usize)>
+    ensures {
+        (r : Option specs.Float) (n : ℕ) → result ≡ Some (r, n)
+          → (specs.float_len s.now ≡ some n) × (n ≤ length s.now)
+            × ((x : specs.Float) → r ≡ Some x → specs.float_of binary32 (take n s.now) ≡ some x)
+    }
+{
+    match read(s) {
+        None => None,
+        Some((n, m, up, down, negative)) => {
+            if m > 16_777_216 {
+                return Some((None, n));
+            }
+            let x = m as f32;
+            let size = if up >= down {
+                if up - down > 10 {
+                    return Some((None, n));
+                }
+                x * POWERS32[up - down]
+            } else {
+                if down - up > 10 {
+                    return Some((None, n));
+                }
+                x / POWERS32[down - up]
+            };
+            if negative { Some((Some(-size), n)) } else { Some((Some(size), n)) }
+        }
+    }
+}

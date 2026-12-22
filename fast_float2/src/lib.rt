@@ -6,6 +6,7 @@
 #![targets("x86_64-linux")]
 #![total]
 
+mod fast;
 mod scan;
 
 use core::str::FromStr;
@@ -49,18 +50,23 @@ impl FastFloat for f64 {
     }
 
     fn parse_float_partial(s: &[u8]) -> Result<(f64, usize), Error> {
-        match float_len(s) {
-            None => Err(Error),
-            Some(n) => {
-                let prefix = &s[..n];
-                match core::str::from_utf8(prefix) {
-                    Ok(text) => match f64::from_str(text) {
-                        Ok(x) => Ok((x, n)),
-                        Err(_) => Err(Error),
-                    },
-                    Err(_) => Err(Error),
-                }
-            }
+        let n = match fast::fast64(s) {
+            Some((guess, n)) => match guess {
+                Some(x) => return Ok((x, n)),
+                None => n,
+            },
+            None => match float_len(s) {
+                None => return Err(Error),
+                Some(n) => n,
+            },
+        };
+        let prefix = &s[..n];
+        match core::str::from_utf8(prefix) {
+            Ok(text) => match f64::from_str(text) {
+                Ok(x) => Ok((x, n)),
+                Err(_) => Err(Error),
+            },
+            Err(_) => Err(Error),
         }
     }
 }
@@ -83,18 +89,23 @@ impl FastFloat for f32 {
     }
 
     fn parse_float_partial(s: &[u8]) -> Result<(f32, usize), Error> {
-        match float_len(s) {
-            None => Err(Error),
-            Some(n) => {
-                let prefix = &s[..n];
-                match core::str::from_utf8(prefix) {
-                    Ok(text) => match f32::from_str(text) {
-                        Ok(x) => Ok((x, n)),
-                        Err(_) => Err(Error),
-                    },
-                    Err(_) => Err(Error),
-                }
-            }
+        let n = match fast::fast32(s) {
+            Some((guess, n)) => match guess {
+                Some(x) => return Ok((x, n)),
+                None => n,
+            },
+            None => match float_len(s) {
+                None => return Err(Error),
+                Some(n) => n,
+            },
+        };
+        let prefix = &s[..n];
+        match core::str::from_utf8(prefix) {
+            Ok(text) => match f32::from_str(text) {
+                Ok(x) => Ok((x, n)),
+                Err(_) => Err(Error),
+            },
+            Err(_) => Err(Error),
         }
     }
 }

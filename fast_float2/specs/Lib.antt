@@ -5,8 +5,9 @@
 -- library, `float_of`: the nearest one to the decimal number, and of two that are as near the even one.
 
 from Prim.Native.Nat use suc, zero
-from Rattle.core.specs.Numbers.Decimal use minus, plus
-from Rattle.core.specs.Numbers.FloatText use float_of, point
+pub from Rattle.core.specs.Numbers.Decimal use minus, plus
+pub from Rattle.core.specs.Numbers.FloatText use Number, exponent, float_of, number, point, without_sign
+from Rattle.core.specs.Text.Char use is_ascii_digit
 from Rattle.core.specs.Text.Char use to_ascii_lowercase
 from RattleGenerated.Prelude use
     Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false, leb, length, ltb, refl, take, true,
@@ -71,3 +72,14 @@ Partial _ _ text (Err _) = float_len text ≡ none
 abbrev pub Whole : {A Error : Type 0} → (A → Float) → Format → List ℕ → Result A Error → Type 0
 Whole value f text (Ok x) = (float_len text ≡ some (length text)) × (float_of f text ≡ some (value x))
 Whole _ _ text (Err _) = float_len text ≢ some (length text)
+
+-- ---- The fast path
+
+-- The value of the digits that the text begins with, read after `start`.
+abbrev pub lead_value : ℕ → List ℕ → ℕ
+lead_value start [] = start
+lead_value start (b ∷ rest) = cond (is_ascii_digit b) (lead_value (start * 10 + (b - 48)) rest) start
+
+-- digits * 10 ^ up / 10 ^ down, as the standard library writes it.
+abbrev pub decimal : (digits up down : ℕ) → Number
+decimal digits up down = record { digits = digits; up = up; down = down }

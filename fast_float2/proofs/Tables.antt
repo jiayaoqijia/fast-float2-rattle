@@ -1,0 +1,55 @@
+-- Copyright 2026 The fast-float2-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The tables of powers of ten hold exactly those powers.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Tables {𝓁} ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.fast_float2.crate.contracts {𝓁} use fast-POWERS32-value, fast-POWERS64-value
+from RattleGenerated.Prelude use Bool, List, Some, [], eqb, false, true, ℕ, ◌&&◌, ◌*◌, ◌+◌, ◌^◌, ◌∷◌, ◌≡◌
+from RattleIeee.Float use Float, down, fin, inf, nan, up
+from RattleSep.Proofs.Ieee.Exact use HasValue
+from native.List use get_elem?
+from std.Path use ap, refl, sym, ◌∙◌
+
+abbrev pub exact_power : Float → ℕ → Bool
+exact_power (fin false m e) a = eqb (m * up e) (a * down e)
+exact_power _ _ = false
+
+-- Each float of the list is a power of ten, from 10 ^ i on.
+abbrev pub powers : ℕ → List Float → Bool
+powers _ [] = true
+powers i (v ∷ rest) = exact_power v (10 ^ i) && powers (suc i) rest
+
+pub exact_power-value : (v : Float) (a : ℕ) → exact_power v a ≡ true → HasValue v false a 1
+exact_power-value (fin false m e) a h = (refl, grind (h))
+exact_power-value (fin true m e) a h = absurd (grind (h))
+exact_power-value (inf _) a h = absurd (grind (h))
+exact_power-value (nan _ _ _) a h = absurd (grind (h))
+
+pub powers-value : (i : ℕ) (l : List Float) → powers i l ≡ true
+    → (k : ℕ) (v : Float) → get_elem? l k ≡ Some v → HasValue v false (10 ^ (i + k)) 1
+powers-value i [] _ k v found = absurd (grind (found))
+powers-value i (w ∷ rest) all zero v found =
+  let same : w ≡ v = grind (found) in
+  let here : exact_power w (10 ^ i) ≡ true = grind (all) in
+  let z : i + 0 ≡ i = omega in
+  rw (z, ← same) (exact_power-value w (10 ^ i) here)
+powers-value i (w ∷ rest) all (suc k) v found =
+  let later : powers (suc i) rest ≡ true = grind (all) in
+  let next : get_elem? rest k ≡ Some v = grind (found) in
+  let z : i + suc k ≡ suc i + k = omega in
+  rw z (powers-value (suc i) rest later k v next)
+
+
+pub powers64-value : (k : ℕ) (v : Float) → get_elem? fast-POWERS64-value k ≡ Some v → HasValue v false (10 ^ k) 1
+powers64-value k v found =
+  let z : 0 + k ≡ k = omega in
+  rw (← z) (powers-value 0 fast-POWERS64-value refl k v found)
+
+pub powers32-value : (k : ℕ) (v : Float) → get_elem? fast-POWERS32-value k ≡ Some v → HasValue v false (10 ^ k) 1
+powers32-value k v found =
+  let z : 0 + k ≡ k = omega in
+  rw (← z) (powers-value 0 fast-POWERS32-value refl k v found)

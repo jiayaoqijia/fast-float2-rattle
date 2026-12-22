@@ -18,6 +18,15 @@ number, and of two that are as near the even one, with an infinity past the larg
 that `float_len` measures are ASCII, so they are UTF-8, and that `float_of` reads a float from each such text, so
 neither of the error arms of the code can be taken then.
 
+**The fast path gives the same float.** A one-pass reader, in [`fast_float2/src/fast.rt`](fast_float2/src/fast.rt), is
+proved to measure what `float_len` measures, and to give the whole number of the digits and the powers of ten that
+`float_of` reads from those bytes, and the sign. When the whole number is at most 2^53 and the power of ten within ±22
+(2^24 and ±10 for `f32`), one conversion, one multiplication or division by an entry of a table of powers of ten, and
+perhaps a negation, are proved to give `float_of` of the bytes. The proof uses Rattle's model of IEEE 754: the
+conversion and the table entry are exact, and the operation rounds the exact product or quotient once, to nearest.
+Each table entry is checked to be exactly its power of ten by computation. Every other number goes to `from_str` as
+before, with the length that the reader measured.
+
 **`parse` gives the float of the whole text**, and an error exactly when the float at its start isn't the whole text.
 
 Both hold for `f64` and `f32`, through the methods of `FastFloat` and the generic functions.
@@ -48,6 +57,8 @@ A program of yours that uses the library needs its own build, and gets its own p
 - **The definition.** It is about 50 lines: the lengths of a sign, of digits, of an exponent, of a number and of a name.
 - **The standard library's `float_of`**, and the proof that `f64::from_str` and `f32::from_str` give it. The rounding
   is proved there, not here.
+- **Rattle's model of IEEE 754 arithmetic**, which says that `*`, `/` and `as f64` round their exact result once, and
+  that unary `-` changes the sign. The fast path is proved against it, and the tests run it on the real processor.
 - **The contracts.** A proof shows that the code does what they say, not that they say what you want.
 - **AnTT**, which checks the proofs. It is new.
 - **Rattle's front end**, which turns the source into the form that the proofs are about. It isn't proved correct, and

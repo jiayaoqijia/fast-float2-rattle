@@ -17,7 +17,7 @@ fn digits_from(s: &[u8], from: usize) -> usize
 }
 
 /// Whether the byte at `at` is this one.
-fn is_at(s: &[u8], at: usize, byte: u8) -> bool
+pub(crate) fn is_at(s: &[u8], at: usize, byte: u8) -> bool
     ensures { result ≡ specs.begins byte (drop at s.now) }
     ensures inside { result ≡ true → at < length s.now }
 {
@@ -25,7 +25,7 @@ fn is_at(s: &[u8], at: usize, byte: u8) -> bool
 }
 
 /// Whether a sign is at `at`: 1 if so, 0 if not.
-fn sign_at(s: &[u8], at: usize) -> usize
+pub(crate) fn sign_at(s: &[u8], at: usize) -> usize
     ensures { result ≡ specs.sign_len (drop at s.now) }
     ensures inside { (result ≡ 0) ⊎ ((result ≡ 1) × (at < length s.now)) }
 {

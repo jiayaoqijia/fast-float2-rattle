@@ -45,8 +45,9 @@
 > has audited this code for security.
 >
 > `parse` and `parse_partial` for `f64` and `f32` are proved: which bytes are read, and which float they give. That the
-> float at the start of a text is the longest one is tested only, and so is the agreement with the Rust crate. It is
-> about twice as slow as the Rust crate, and it takes `&[u8]` only. The rest is [missing](#what-is-missing).
+> float at the start of a text is the longest one is tested only, and so is the agreement with the Rust crate. Short
+> texts take about as long as in the Rust crate; long texts and large exponents go to the standard library's parser
+> and take about twice as long. It takes `&[u8]` only. The rest is [missing](#what-is-missing).
 
 Programs read floats from text all the time: CSV and JSON files, configuration, logs. The text `0.1` stands for a
 number that no float holds, so the parser has to round, and to round right it may have to look at every digit: a text
@@ -69,15 +70,18 @@ let e = fast_float2::parse::<f64>(b"12.5kg");                 // Err: the whole 
 | `parse` gives the float of the whole text, and fails exactly when the text isn't one float | **Proved** |
 | The float at the start of a text is the longest one there | **Tested** |
 | It gives the same results as the Rust crate in 98,005 cases, with halfway cases, long texts and malformed ones | **Tested** |
-| It takes 1.7 to 2.1 times as long as the Rust crate | **Measured**, on one machine |
+| A short text, with up to 15 digits and a small exponent, takes about as long as in the Rust crate; others about twice as long | **Measured**, on one machine |
 
 The Rust crate is widely used. On 23 December 2026, crates.io counted 41.8 million downloads of it and 73 crates that
 depend on it. Among these are `polars-io`, `boa_engine`, `calamine` and `jsonb`.
 
 ## Features
 
-- **Rounded by the standard library's proved parser.** The float of a text is `float_of` of Rattle's library, which
-  `f64::from_str` and `f32::from_str` are proved to give: the nearest float to the exact decimal number, ties to even.
+- **Rounded correctly, proved.** The float of a text is `float_of` of Rattle's library: the nearest float to the
+  exact decimal number, ties to even. Both ways to it are proved to give that float.
+- **A fast path, proved.** The text is read in one pass into a whole number and a power of ten. When both are exact
+  floats, one multiplication or division gives the answer (Clinger's fast path). Other texts go to the standard
+  library's proved `from_str`.
 - **The grammar of the Rust crate**, proved: a sign, digits with a point, an exponent if one follows in full, or `inf`,
   `infinity` and `nan` in any case.
 - **`parse` and `parse_partial`**, for `f64` and `f32`, and the trait `FastFloat` with `parse_float` and
@@ -220,6 +224,12 @@ flowchart LR
 
 Each holds for `f64` with `binary64` and for `f32` with `binary32`. Nothing panics, and every call ends.
 
+Inside, the one-pass reader is proved to measure what `float_len` measures, and to give the whole number `m` and the
+powers of ten that `float_of` reads from those bytes. The fast path is proved to give `float_of` of them: when `m` is at
+most 2^53 and the exponent is within ±22, `m as f64` and the table entry `10^k` are exact, and IEEE multiplication or
+division rounds their exact product or quotient once, to nearest, which is `m · 10^k` rounded once, as `float_of` does.
+The same holds for `f32` with 2^24 and ±10.
+
 Two facts make the error arms of the code impossible when a float begins the text, and are proved for every text: the
 bytes that `float_len` measures are ASCII, so `str::from_utf8` accepts them, and `float_of` gives a float for them, so
 `from_str` accepts them too.
@@ -233,6 +243,8 @@ bytes that `float_len` measures are ASCII, so `str::from_utf8` accepts them, and
   want. They are the part to review: the ones in [`fast_float2/src`](fast_float2/src), and the definition above.
 - **Rattle's standard library**, whose `float_of` says which float a text is, and whose proof shows that `from_str`
   gives it.
+- **Rattle's model of IEEE 754**, which says what `*`, `/`, unary `-` and `as f64` give, as one rounding of the exact
+  result. The fast path is proved against that model.
 - **Rattle.** The proof is as good as AnTT's checker, the front end that reads the source, the contracts of the
   standard library, and the model of the processor and of Linux. Rattle's
   [threat model](https://github.com/anthropics/rattle/blob/3237c1496bb7566637d2bacf51c67d8c984d4e56/rattle/docs/THREAT_MODEL.md)
@@ -251,33 +263,48 @@ Lines, without comments and blank ones:
 
 | Part | Code | Contracts and specification | Proofs |
 |:--|--:|--:|--:|
-| `fast_float2` | 137 | 72 | 628 |
+| `fast_float2` | 261 | 110 | 1,142 |
 
 Most of the proofs are about lists of bytes: that the digits of a prefix are those of the text, cut off; that the
 point, the sign and the exponent are read the same from the prefix as from the text; and that a word that `starts`
-finds is spelled by those bytes. With these, the prefix is a float to `float_of`.
+finds is spelled by those bytes. With these, the prefix is a float to `float_of`. The one-pass reader needed the same
+again for the value of the digits: that the number it builds as it goes is `value_after` of the digits that the grammar
+takes. The fast path itself is short: two lemmas restate a product and a quotient of exact floats as one rounding, and
+the tables of powers of ten are checked entry by entry by computation.
 
 ## Design
 
-**The parser measures, and then reads.** `float_len` walks the text once, by the grammar, and gives the length of the
-float at its start. The bytes up to there are then read by the standard library's `from_str`, which rounds:
+**The parser reads once, and rounds once.** A one-pass reader takes the sign, the digits and the exponent, and builds
+the digits into a `u64` as it goes. Then one of two ways gives the float:
 
 ```mermaid
 flowchart LR
-    t["bytes"] --> scan["float_len:<br/>sign, digits, point,<br/>digits, exponent,<br/>or a name"]
+    t["bytes"] --> read["read: sign, digits,<br/>point, digits, exponent<br/>into m and 10^k"]
+    read -- "m ≤ 2^53 and<br/>|k| ≤ 22" --> fast["m as f64,<br/>times or over 10^k"]
+    read -- "other numbers:<br/>length known" --> utf["the first n bytes<br/>as a str"]
+    read -- "19 digits or more,<br/>inf, nan, or no number" --> scan["float_len"]
     scan -- "none" --> err["Err"]
-    scan -- "some n" --> utf["the first n bytes<br/>as a str"]
-    utf --> std["f64::from_str<br/>or f32::from_str"]
-    std --> ok["Ok((x, n))"]
+    scan -- "some n" --> utf
+    utf --> std["f64::from_str"]
+    fast --> ok["Ok((x, n))"]
+    std --> ok
     classDef step fill:#d0ebff,stroke:#1971c2,color:#1b1b1b
     classDef done fill:#d3f9d8,stroke:#2b8a3e,color:#1b1b1b
-    class scan,utf,std step
+    class read,fast,scan,utf,std step
     class ok,err done
 ```
 
-The Rust crate reads the digits as it goes, with a fast path for up to 19 digits, the Eisel-Lemire algorithm and a
-slow path with big numbers. This port reads the text twice instead, and its speed is that of the standard library's
-parser.
+Which texts take which path, for `f64` (for `f32`, read 2^24 = 16,777,216 and ±10):
+
+| Text | Path |
+|:--|:--|
+| Digits whose whole number `m` is at most 2^53 = 9,007,199,254,740,992 (any number of up to 15 digits, and some of 16), with a power of ten, from the exponent less the digits after the point, between −22 and 22 | Fast: one exact conversion and one multiplication or division |
+| Other numbers of up to 18 digits, such as those with a power of ten outside ±22 | `from_str` on the bytes that the reader measured |
+| Numbers of 19 digits or more, an exponent of 19 digits or more, `inf`, `infinity`, `nan`, and texts that don't begin with a float | `float_len`, then `from_str`, or `Err` |
+
+Leading zeros don't count as digits here, so `0.000125` has 3, and its power of ten is −6. The Rust crate has two more ways after the fast path, the
+Eisel-Lemire algorithm with its table of powers of five and a slow path with big numbers; this port has neither, and
+leaves those texts to the standard library's parser, which is proved but slower.
 
 ## API
 
@@ -352,7 +379,7 @@ proved program compares its lines with those of the Rust crate 0.2.4. Among the 
 The [quickstart](#quickstart) has the commands.
 
 <details>
-<summary><b>Thirteen planted bugs, and the build refused each of them</b></summary>
+<summary><b>Twenty planted bugs, and the build refused each of them</b></summary>
 
 A contract can be proved and still say too little. As a check on that, these bugs were planted one at a time:
 
@@ -370,11 +397,20 @@ A contract can be proved and still say too little. As a check on that, these bug
   - `parse` of `f64` and of `f32` accepts one byte after the float
   - `parse` reads only the float at the start
   - `parse_partial` says that the float takes the whole text
+- in the one-pass reader and the fast path:
+  - the digits are added up in base 16
+  - an exponent with `-` is read as one with `+`
+  - an `e` with no digits after it is taken as part of the number
+  - the digits after the point are left out of the power of ten
+  - the limit for an exact `f64` is 2^54 instead of 2^53, and for an exact `f32` 2^25 instead of 2^24
+  - the fast path of `f64` takes powers of ten up to 23, past the end of its table
 
 Each was refused because a contract was no longer proved, or a proof no longer held at the values that it printed.
-Five more were refused too, among them `parse_partial` of `f64` reading the whole text instead of the float at its
-start, and a `_` taken for a digit. They aren't counted, because they were refused only where a proof named a step that
-was no longer there or had another type. The sources without the bugs build again.
+Ten more were refused too, among them `parse_partial` of `f64` reading the whole text instead of the float at its
+start, a `_` taken for a digit, a multiplication where the fast path has to divide, a table entry of `1e23` for `1e22`,
+and the sign of a negative number dropped. They aren't counted, because they were refused only where a proof named a
+step that was no longer there or had another type, or where a check by computation failed. The sources without the
+bugs build again.
 
 </details>
 
@@ -385,18 +421,19 @@ always assumes a processor with AVX2, and the last column lets rustc assume it t
 
 | Texts | This crate | Rust | Rust with AVX2 |
 |:--|--:|--:|--:|
-| `f64`, up to 8 digits, such as `3141.5` | 62.7 ns | 37.0 ns | 35.8 ns |
-| `f64`, 17 digits | 99.2 ns | 49.6 ns | 47.0 ns |
-| `f64`, 16 digits and an exponent | 132.9 ns | 65.0 ns | 62.6 ns |
-| `f32`, up to 8 digits | 63.8 ns | 34.8 ns | 35.5 ns |
-| `f64` followed by ` kg`, by `parse_partial` | 81.2 ns | 44.6 ns | 43.6 ns |
+| `f64`, up to 8 digits, such as `3141.5` | 37.4 ns | 37.1 ns | 36.2 ns |
+| `f64`, 17 digits | 103.6 ns | 49.5 ns | 47.2 ns |
+| `f64`, 16 digits and an exponent up to ±299 | 147.3 ns | 65.1 ns | 62.7 ns |
+| `f32`, up to 8 digits | 40.5 ns | 34.6 ns | 35.6 ns |
+| `f64` of up to 12 digits followed by ` kg`, by `parse_partial` | 46.6 ns | 47.2 ns | 43.8 ns |
 
-This port is slower in every row: it takes 1.7 to 2.1 times as long as the Rust crate. It reads each text twice, once
-to measure it and once in the standard library's parser, and that parser, which is proved, has none of the fast paths
-of the Rust crate for short texts. The gap is largest for long texts and for texts with an exponent.
+Short texts take the fast path, and take about as long as in the Rust crate: the rows of up to 8 and of up to 12
+digits, and most of the `f32` row, whose texts of 8 digits above 16,777,216 do not. Most texts of 17 digits are above
+2^53, and most exponents up to ±299 are outside ±22, so those rows go to the standard library's parser and take a bit
+more than twice as long. The Rust crate takes them by the Eisel-Lemire algorithm, which this port doesn't have.
 
-Measured on an Intel Xeon at 2.2 GHz that other programs used too. Each number is the least of 45 measurements, 15 in
-each of 3 runs, over 4,096 texts, with the three programs in turn.
+Measured on an Intel Xeon at 2.2 GHz that other programs used too. Each number is the least of 75 measurements, 15 in
+each of 5 runs, over 4,096 texts, with the three programs in turn.
 
 `cargo run --release --manifest-path bench/rust/Cargo.toml` and `bazel run //bench` time the same source.
 

@@ -7,9 +7,10 @@ from Prim.Native.Nat use suc, zero
 from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
 from Rattle.core.specs.Text.Char use is_ascii_digit, to_ascii_lowercase
 from Rattle.core.specs.Numbers.FloatText use point
-from Rattle.fast_float2.specs use begins, digits_len, exponent_len, float_len, named_len, number_len, sign_len, starts
+from Rattle.fast_float2.specs use begins, digits_len, lead_value, exponent_len, float_len, named_len, number_len, sign_len, starts
 from RattleGenerated.Prelude use
-    Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, ltb, true, ℕ, ◌&&◌, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, ltb, true, ℕ, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌,
+    ◌≤◌
 from native.List use drop-drop, drop_of_length-le, get_elem?
 from std.Option use none, some
 from std.Path use ap, refl, sym, ◌∙◌
@@ -17,6 +18,13 @@ from std.Path use ap, refl, sym, ◌∙◌
 pub digits-next : (l : List ℕ) (i x : ℕ) → get_elem? l i ≡ some x
     → digits_len (drop i l) ≡ cond (is_ascii_digit x) (1 + digits_len (drop (i + 1) l)) 0
 digits-next l i x found = ap digits_len (drop_next l i found)
+
+pub lead-next : (l : List ℕ) (v i x : ℕ) → get_elem? l i ≡ some x
+    → lead_value v (drop i l) ≡ cond (is_ascii_digit x) (lead_value (v * 10 + (x - 48)) (drop (i + 1) l)) v
+lead-next l v i x found = ap (lead_value v) (drop_next l i found)
+
+pub lead-past : (l : List ℕ) (v i : ℕ) → length l ≤ i → lead_value v (drop i l) ≡ v
+lead-past l v i past = ap (lead_value v) (drop_of_length-le l past)
 
 pub digits-past : (l : List ℕ) (i : ℕ) → length l ≤ i → digits_len (drop i l) ≡ 0
 digits-past l i past = ap digits_len (drop_of_length-le l past)

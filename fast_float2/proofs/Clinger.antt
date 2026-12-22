@@ -1,0 +1,101 @@
+-- Copyright 2026 The fast-float2-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only AND Apache-2.0
+
+-- `mul-exact` restates `mul_values` of Rattle's library (Apache-2.0), in library/core/proofs/Values/Floats/LastPlaces.antt.
+-- Clinger's fast path: where the digits and a power of ten are exact floats, one multiplication or division rounds
+-- the exact product or quotient once, and that is the float that `float_of` gives.
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Numbers.Decimal use minus
+from Rattle.core.specs.Numbers.FloatText use Number, begins, float_of, nearest, number, unsigned_float_of, without_sign
+from Rattle.fast_float2.specs use decimal
+from RattleFloats.Proofs.Shapes use neg-round
+from RattleFloats.Support.Scale use round_same
+from RattleGenerated.Prelude use
+    Bool, List, cond, eqb, false, not, true, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌≡◌, ◌≤◌
+from RattleIeee.Arithmetic use div, mul
+from RattleIeee.Float use Float, Format, down, fin, inf, nan, neg, up, with_sign
+from RattleIeee.Round use round
+from RattleSep.Proofs.Ieee.Exact use HasValue
+from RattleSep.Proofs.Ieee.Fits use down_pos
+from RattleSep.Proofs.Ieee.Signs use with_sign-round
+from native.Bool use eqb-eq-false_iff
+from native.Nat use mul-pos, pow-add
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, ap₂, refl, sym, ◌∙◌
+
+-- A product of whole numbers that are exact.
+pub mul-exact : (f : Format) (x y : Float) (a b : ℕ)
+    → HasValue x false a 1 → HasValue y false b 1 → mul f x y ≡ round f false (a * b) 1
+mul-exact _ (nan _ _ _) _ _ _ never _ = absurd never
+mul-exact _ (inf _) _ _ _ never _ = absurd never
+mul-exact _ (fin _ _ _) (nan _ _ _) _ _ _ never = absurd never
+mul-exact _ (fin _ _ _) (inf _) _ _ _ never = absurd never
+mul-exact f (fin s m e) (fin t n d) a b p q =
+    rw (p.0, q.0)
+      (round_same f false (m * up e * (n * up d)) (down e * down d) (a * b) 1
+        (mul-pos (down_pos e) (down_pos d)) omega (omega (ap₂ ◌*◌ p.1 q.1)))
+
+-- A quotient of whole numbers that are exact.
+pub div-exact : (f : Format) (x y : Float) (a b : ℕ)
+    → 0 < b → HasValue x false a 1 → HasValue y false b 1 → div f x y ≡ round f false a b
+div-exact _ (nan _ _ _) _ _ _ _ never _ = absurd never
+div-exact _ (inf _) _ _ _ _ never _ = absurd never
+div-exact _ (fin _ _ _) (nan _ _ _) _ _ _ _ never = absurd never
+div-exact _ (fin _ _ _) (inf _) _ _ _ _ never = absurd never
+div-exact f (fin s m e) (fin t n d) a b positive p q =
+    let some : 0 < n * up d = grind (q.1, down_pos d, positive) in
+    let not_zero : eqb n 0 ≡ false = (eqb-eq-false_iff n 0).1 λ none. omega (some, ap (λ it. it * up d) none) in
+    rw (p.0, q.0, not_zero)
+      (round_same f false (m * up e * down d) (n * up d * down e) a b
+        (mul-pos some (down_pos e)) positive
+        (omega (ap (λ v. v * down d * b) p.1, ap (λ v. a * (v * down e)) q.1)))
+
+-- What `float_of` gives for a text whose number is known.
+pub float_of-number : (f : Format) (t : List ℕ) (m u d : ℕ)
+    → number (without_sign t) ≡ some (decimal m u d)
+    → float_of f t ≡ some (round f (begins minus t) (m * 10 ^ u) (10 ^ d))
+unfolding float_of nearest
+float_of-number f t m u d is =
+    rw is (ap some (with_sign-round (begins minus t) f false (m * 10 ^ u) (10 ^ d)))
+
+-- The sign as the code sets it.
+pub signed-round : (f : Format) (negative : Bool) (a c : ℕ)
+    → cond negative (neg (round f false a c)) (round f false a c) ≡ round f negative a c
+signed-round f true a c = neg-round f false a c
+signed-round f false a c = refl
+
+-- A multiplication by 10 ^ k where the exponent is k.
+pub times-power : (f : Format) (s : Bool) (m u d k : ℕ) → u ≡ d + k
+    → round f s (m * 10 ^ k) 1 ≡ round f s (m * 10 ^ u) (10 ^ d)
+times-power f s m u d k sum =
+    let powers : 10 ^ u ≡ 10 ^ d * 10 ^ k = ap (λ v. 10 ^ v) sum ∙ pow-add 10 d k in
+    round_same f s (m * 10 ^ k) 1 (m * 10 ^ u) (10 ^ d) omega (grind (powers))
+      (grind (powers))
+
+-- A division by 10 ^ k where the exponent is -k.
+pub over-power : (f : Format) (s : Bool) (m u d k : ℕ) → d ≡ u + k
+    → round f s m (10 ^ k) ≡ round f s (m * 10 ^ u) (10 ^ d)
+over-power f s m u d k sum =
+    let powers : 10 ^ d ≡ 10 ^ u * 10 ^ k = ap (λ v. 10 ^ v) sum ∙ pow-add 10 u k in
+    let some : 0 < 10 ^ k = grind in
+    let more : 0 < 10 ^ d = grind in
+    round_same f s m (10 ^ k) (m * 10 ^ u) (10 ^ d) some more (grind (powers))
+
+-- The fast path's float, whichever way the exponent points.
+pub clinger : (f : Format) (t : List ℕ) (m u d k : ℕ) (negative : Bool) (x p y : Float)
+    → number (without_sign t) ≡ some (decimal m u d)
+    → negative ≡ begins minus t
+    → HasValue x false m 1
+    → HasValue p false (10 ^ k) 1
+    → ((u ≡ d + k) × (y ≡ mul f x p)) ⊎ ((d ≡ u + k) × (y ≡ div f x p))
+    → float_of f t ≡ some (cond negative (neg y) y)
+clinger f t m u d k negative x p y is sign xv pv way =
+  let size : y ≡ round f false (m * 10 ^ u) (10 ^ d) = elim way [
+    | inl up ↦ up.1 ∙ mul-exact f x p m (10 ^ k) xv pv ∙ times-power f false m u d k up.0
+    | inr down ↦ down.1 ∙ div-exact f x p m (10 ^ k) (grind) xv pv ∙ over-power f false m u d k down.0
+  ] in
+  float_of-number f t m u d is
+    ∙ ap some (ap (λ it. round f it (m * 10 ^ u) (10 ^ d)) (sym sign)
+      ∙ sym (signed-round f negative (m * 10 ^ u) (10 ^ d)) ∙ ap (λ it. cond negative (neg it) it) (sym size))

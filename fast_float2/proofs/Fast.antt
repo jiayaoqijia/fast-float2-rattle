@@ -1,0 +1,219 @@
+-- Copyright 2026 The fast-float2-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The fast path reads what the definition reads, and its one operation rounds as `float_of` does.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Fast ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast_float2.crate.needs use
+    fast-digits_value-loop-i-preserved-goal, fast-digits_value-returns-goal, fast-exponent_value-returns-goal,
+    fast-exponent_value-returns-then-end-at-goal, fast-exponent_value-returns-then-is_at-goal, fast-read-returns-goal,
+    fast-read-exponent_value-requires-goal, fast-fast64-returns-goal, fast-fast32-returns-goal
+from Rattle.fast_float2.crate.proofs.Lists use float_len-number, exponent-next, exponent-past, digits-next, digits-past, lead-next, lead-past
+from RattleGenerated.Prelude use
+    Bool, List, Some, [], cond, drop, eqb, false, inl, inr, length, true, ℕ, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌^◌, ◌∷◌, ◌≡◌,
+    ◌≤◌, ◌⊎◌
+from Rattle.fast_float2.specs use begins, digits_len, exponent_len, lead_value, sign_len
+from Rattle.fast_float2.crate.proofs.Tables use powers64-value, powers32-value
+from Rattle.fast_float2.crate.proofs.Values use begins-take, exponent-read, number-read
+from Rattle.core.specs.Numbers.Decimal use minus
+from Rattle.core.specs.Text.Char use to_ascii_lowercase
+from RattleIeee.Float use Float, binary32, binary64, down, fin, inf, nan, neg, up
+from RattleIeee.Arithmetic use div, mul
+from RattleSep.Proofs.Ieee.Exact use round_whole
+from Rattle.fast_float2.crate.proofs.Clinger use clinger
+from RattleGenerated.Prelude use take
+from RattleSep.Proofs.Ieee.Exact use HasValue
+from Prim.Native.Nat use suc, zero
+from native.List use get_elem?
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub fast-digits_value-loop-i-preserved {𝓁} : fast-digits_value-loop-i-preserved-goal {𝓁}
+fast-digits_value-loop-i-preserved known =
+  let dstep = digits-next known.args.s.now known.loop-i.i known.element-s.value known.element-s.is in
+  let lstep = lead-next known.args.s.now known.loop-i.value known.loop-i.i known.element-s.value known.element-s.is in
+  ( omega (known.loop-i.invariant.0, known.i.is)
+  , omega (known.i.is, known.if-i-len.is, known.len.ensures.value)
+  , grind (known.loop-i.invariant.2, dstep, known.i.is, known.is_ascii_digit.ensures.value, known.if-is_ascii_digit.is)
+  , grind (known.loop-i.invariant.3, lstep, known.i.is, known.value.is, known.is_ascii_digit.ensures.value,
+      known.if-is_ascii_digit.is)
+  , grind (known.value.is, known.if-value-ge100000000000000000.is, known.is_ascii_digit.ensures.value,
+      known.if-is_ascii_digit.is) )
+
+pub fast-digits_value-returns {𝓁} : fast-digits_value-returns-goal {𝓁}
+fast-digits_value-returns known i v found =
+  let inv = known.loop-i.invariant in
+  let ends : (lead_value known.loop-i.value (drop known.loop-i.i known.args.s.now) ≡ known.loop-i.value)
+      × (digits_len (drop known.loop-i.i known.args.s.now) ≡ 0) = elim known.not-then-i-len.branch [
+    | inl way ↦
+        let past : length known.args.s.now ≤ known.loop-i.i = omega (way.if-i-len.is, known.len.ensures.value) in
+        (lead-past known.args.s.now known.loop-i.value known.loop-i.i past,
+          digits-past known.args.s.now known.loop-i.i past)
+    | inr way ↦
+        ( grind (lead-next known.args.s.now known.loop-i.value known.loop-i.i way.element-s.value way.element-s.is,
+            way.is_ascii_digit.ensures.value, way.if-is_ascii_digit.is)
+        , grind (digits-next known.args.s.now known.loop-i.i way.element-s.value way.element-s.is,
+            way.is_ascii_digit.ensures.value, way.if-is_ascii_digit.is) )
+  ] in
+  grind (found, inv.0, inv.1, inv.2, inv.3, inv.4, ends.0, ends.1)
+
+pub fast-exponent_value-returns-then-is_at {𝓁} : fast-exponent_value-returns-then-is_at-goal {𝓁}
+fast-exponent_value-returns-then-is_at known n up down found =
+  let got = known.in-Some.field-0 in
+  let dv = known.digits_value.ensures.value got.0 got.1 known.in-Some.is in
+  let low : eqb (to_ascii_lowercase known.element-s.value) 101 ≡ true =
+    grind (known.to_ascii_lowercase.ensures.value, known.if-to_ascii_lowercase-eq101.is) in
+  let read = exponent-read known.args.s.now known.args.at known.element-s.value known.sign_at-sign.result got.0 got.1
+    known.element-s.is low known.sign_at-sign.ensures.value dv.0 dv.1 (omega (known.if-end-at.is)) in
+  let minus : begins minus (drop (known.args.at + 1) known.args.s.now) ≡ true =
+    sym known.is_at.ensures.value ∙ known.if-is_at.is in
+  let parts : (n ≡ got.0 - known.args.at) × (up ≡ 0) × (down ≡ got.1) = grind (found) in
+  ( parts.0 ∙ sym read.0
+  , rw (parts.0, parts.1, parts.2) (rw minus at read.1)
+  , omega (parts.0, dv.3, known.if-end-at.is) )
+
+pub fast-exponent_value-returns-then-end-at {𝓁} : fast-exponent_value-returns-then-end-at-goal {𝓁}
+fast-exponent_value-returns-then-end-at known n up down found =
+  let got = known.in-Some.field-0 in
+  let dv = known.digits_value.ensures.value got.0 got.1 known.in-Some.is in
+  let low : eqb (to_ascii_lowercase known.element-s.value) 101 ≡ true =
+    grind (known.to_ascii_lowercase.ensures.value, known.if-to_ascii_lowercase-eq101.is) in
+  let read = exponent-read known.args.s.now known.args.at known.element-s.value known.sign_at-sign.result got.0 got.1
+    known.element-s.is low known.sign_at-sign.ensures.value dv.0 dv.1 (omega (known.if-end-at.is)) in
+  let plus : begins minus (drop (known.args.at + 1) known.args.s.now) ≡ false =
+    sym known.is_at.ensures.value ∙ known.if-is_at.is in
+  let parts : (n ≡ got.0 - known.args.at) × (up ≡ got.1) × (down ≡ 0) = grind (found) in
+  ( parts.0 ∙ sym read.0
+  , rw (parts.0, parts.1, parts.2) (rw plus at read.1)
+  , omega (parts.0, dv.3, known.if-end-at.is) )
+
+pub fast-exponent_value-returns {𝓁} : fast-exponent_value-returns-goal {𝓁}
+fast-exponent_value-returns known n up down found = elim known.after-if-at-len.branch [
+  | inl way ↦
+      let got = way.in-Some.field-0 in
+      let dv = way.digits_value.ensures.value got.0 got.1 way.in-Some.is in
+      let sg = way.sign_at-sign.ensures.value in
+      let zero : digits_len (drop (known.args.at + 1 + sign_len (drop (known.args.at + 1) known.args.s.now)) known.args.s.now)
+          ≡ 0 = rw (sym sg) (omega (dv.0, way.if-end-at.is)) in
+      let none : exponent_len (drop known.args.at known.args.s.now) ≡ 0 =
+        grind (exponent-next known.args.s.now known.args.at way.element-s.value way.element-s.is, zero) in
+      let parts : (n ≡ 0) × (up ≡ 0) × (down ≡ 0) = grind (found) in
+      (parts.0 ∙ sym none, rw (parts.0, parts.1, parts.2) refl, omega (parts.0, known.requires))
+  | inr way ↦
+      let parts : (n ≡ 0) × (up ≡ 0) × (down ≡ 0) = grind (found) in
+      let none : exponent_len (drop known.args.at known.args.s.now) ≡ 0 = elim way.not-then-at-len.branch [
+        | inl w2 ↦ exponent-past known.args.s.now known.args.at (omega (w2.if-at-len.is, known.len.ensures.value))
+        | inr w2 ↦
+            grind (exponent-next known.args.s.now known.args.at w2.element-s.value w2.element-s.is,
+              w2.to_ascii_lowercase.ensures.value, w2.if-to_ascii_lowercase-eq101.is)
+      ] in
+      (parts.0 ∙ sym none, rw (parts.0, parts.1, parts.2) refl, omega (parts.0, known.requires))
+]
+
+pub fast-read-exponent_value-requires {𝓁} : fast-read-exponent_value-requires-goal {𝓁}
+fast-read-exponent_value-requires known =
+  let got = known.in-Some-digits_value.field-0 in
+  (known.digits_value-in-Some.ensures.value got.0 got.1 known.in-Some-digits_value.is).3
+
+pub fast-read-returns {𝓁} : fast-read-returns-goal {𝓁}
+fast-read-returns known n m up down negative found = elim known.match-digits_value.branch [
+  | inl way ↦ absurd (cc (way.value-is, found))
+  | inr way ↦ elim way.match-digits_value-in-Some.branch [
+      | inl w2 ↦ absurd (cc (way.value-is, w2.value-is, found))
+      | inr w2 ↦ elim w2.match-exponent_value.branch [
+          | inl w3 ↦ absurd (cc (way.value-is, w2.value-is, w3.value-is, found))
+          | inr w3 ↦
+              let t = known.args.s.now in
+              let sign = known.sign_at-sign.result in
+              let first = way.in-Some.field-0 in
+              let we = first.0 in
+              let whole = first.1 in
+              let dv1 = known.digits_value.ensures.value we whole way.in-Some.is in
+              let point = way.if-is_at.point in
+              let second = w2.in-Some-digits_value.field-0 in
+              let fe = second.0 in
+              let mm = second.1 in
+              let dv2 = way.digits_value-in-Some.ensures.value fe mm w2.in-Some-digits_value.is in
+              let third = w3.in-Some-exponent_value.field-0 in
+              let ev = w2.exponent_value.ensures.value third.0 third.1 third.2 w3.in-Some-exponent_value.is in
+              let sg : sign ≡ sign_len t = known.sign_at-sign.ensures.value in
+              let hwe : we ≡ sign_len t + digits_len (drop (sign_len t) t) = rw (← sg) dv1.0 in
+              let hwh : whole ≡ lead_value 0 (drop (sign_len t) t) = rw (← sg) dv1.1 in
+              let hp : point ≡ cond (begins 46 (drop we t)) 1 0 = elim way.if-is_at.branch [
+                | inl b ↦ grind (b.point-is, b.if-is_at.is, way.is_at.ensures.value)
+                | inr b ↦ grind (b.point-is, b.if-is_at.is, way.is_at.ensures.value)
+              ] in
+              let pos : 0 < (we - sign_len t) + (fe - (we + point)) =
+                omega (w2.if-whole_end-eq0.is, w2.places.is, sg) in
+              let eqs : (n ≡ fe + third.0) × (m ≡ mm) × (up ≡ third.1) × (down ≡ w2.places.result + third.2)
+                  × (negative ≡ w3.is_at-in-Some.result) = grind (way.value-is, w2.value-is, w3.value-is, found) in
+              let len = float_len-number t we point fe third.0 hwe hp dv2.0 ev.0 pos in
+              let num = number-read t we point fe third.0 third.1 third.2 whole mm hwe hp dv2.0 ev.1 pos hwh dv2.1 in
+              let down_is : fe - (we + point) + third.2 ≡ down = omega (eqs.3, w2.places.is) in
+              let some_n : 0 < n = omega (eqs.0, pos, dv2.0) in
+              ( rw eqs.0 len
+              , rw (eqs.0, eqs.1, eqs.2, ← down_is) num
+              , eqs.4 ∙ w3.is_at-in-Some.ensures.value ∙ sym (begins-take minus n t some_n)
+              , omega (eqs.0, ev.2) )
+        ]
+    ]
+]
+
+pub fast-fast64-returns {𝓁} : fast-fast64-returns-goal {𝓁}
+fast-fast64-returns known guess n found = elim known.match-read.branch [
+  | inl way ↦ absurd (cc (way.value-is, found))
+  | inr way ↦
+      let r = way.in-Some.field-0 in
+      let rd = known.read.ensures.value r.0 r.1 r.2 r.3 r.4 way.in-Some.is in
+      let xv : HasValue way.x.result false r.1 1 =
+        subst (λ v. HasValue v false r.1 1) (sym way.x.is)
+          (round_whole binary64 false r.1 way.if-m-gt9007199254740992.is) in
+      let y = way.if-up-down.size in
+      let parts : (k : ℕ) × (p : Float) × HasValue p false (10 ^ k) 1
+          × (((r.2 ≡ r.3 + k) × (y ≡ mul binary64 way.x.result p)) ⊎ ((r.3 ≡ r.2 + k) × (y ≡ div binary64 way.x.result p))) =
+        elim way.if-up-down.branch [
+          | inl b ↦ (r.2 - r.3, b.element-value.value,
+              powers64-value {𝓁} (r.2 - r.3) b.element-value.value b.element-value.is,
+              inl (omega (b.if-up-down.is), b.size-is ∙ b.size.is))
+          | inr b ↦ (r.3 - r.2, b.element-value.value,
+              powers64-value {𝓁} (r.3 - r.2) b.element-value.value b.element-value.is,
+              inr (omega (b.if-up-down.is), b.size-is ∙ b.size.is))
+        ] in
+      let value = clinger binary64 (take r.0 known.args.s.now) r.1 r.2 r.3 parts.0 r.4 way.x.result parts.1 y
+        rd.1 rd.2 xv parts.2 parts.3 in
+      let ends : (guess ≡ Some (cond r.4 (neg y) y)) × (n ≡ r.0) = elim way.if-negative.branch [
+        | inl b ↦ grind (found, way.value-is, b.value-is, b.if-negative.is)
+        | inr b ↦ grind (found, way.value-is, b.value-is, b.if-negative.is)
+      ] in
+      (rw ends.1 rd.0, rw ends.1 rd.3, λ z h. let same : z ≡ cond r.4 (neg y) y = cc (ends.0, h) in rw (ends.1, same) value)
+]
+
+pub fast-fast32-returns {𝓁} : fast-fast32-returns-goal {𝓁}
+fast-fast32-returns known guess n found = elim known.match-read.branch [
+  | inl way ↦ absurd (cc (way.value-is, found))
+  | inr way ↦
+      let r = way.in-Some.field-0 in
+      let rd = known.read.ensures.value r.0 r.1 r.2 r.3 r.4 way.in-Some.is in
+      let xv : HasValue way.x.result false r.1 1 =
+        subst (λ v. HasValue v false r.1 1) (sym way.x.is)
+          (round_whole binary32 false r.1 way.if-m-gt16777216.is) in
+      let y = way.if-up-down.size in
+      let parts : (k : ℕ) × (p : Float) × HasValue p false (10 ^ k) 1
+          × (((r.2 ≡ r.3 + k) × (y ≡ mul binary32 way.x.result p)) ⊎ ((r.3 ≡ r.2 + k) × (y ≡ div binary32 way.x.result p))) =
+        elim way.if-up-down.branch [
+          | inl b ↦ (r.2 - r.3, b.element-value.value,
+              powers32-value {𝓁} (r.2 - r.3) b.element-value.value b.element-value.is,
+              inl (omega (b.if-up-down.is), b.size-is ∙ b.size.is))
+          | inr b ↦ (r.3 - r.2, b.element-value.value,
+              powers32-value {𝓁} (r.3 - r.2) b.element-value.value b.element-value.is,
+              inr (omega (b.if-up-down.is), b.size-is ∙ b.size.is))
+        ] in
+      let value = clinger binary32 (take r.0 known.args.s.now) r.1 r.2 r.3 parts.0 r.4 way.x.result parts.1 y
+        rd.1 rd.2 xv parts.2 parts.3 in
+      let ends : (guess ≡ Some (cond r.4 (neg y) y)) × (n ≡ r.0) = elim way.if-negative.branch [
+        | inl b ↦ grind (found, way.value-is, b.value-is, b.if-negative.is)
+        | inr b ↦ grind (found, way.value-is, b.value-is, b.if-negative.is)
+      ] in
+      (rw ends.1 rd.0, rw ends.1 rd.3, λ z h. let same : z ≡ cond r.4 (neg y) y = cc (ends.0, h) in rw (ends.1, same) value)
+]

@@ -13,6 +13,7 @@ Its source is at [Alexhuszagh/fast-float-rust](https://github.com/Alexhuszagh/fa
 |:--|:--|
 | `fast_float2/src/lib.rt` | The interface of version 0.2.4: `parse`, `parse_partial`, the trait `FastFloat` with its two methods, and `Error` |
 | `fast_float2/src/scan.rt` | The grammar of the crate's `parse_number` and `parse_inf_nan`: which bytes at the start of a text are a float |
+| `fast_float2/src/fast.rt` | The crate's one pass over the sign, digits and exponent, and its fast path: the limits 2^53 and ±22 (2^24 and ±10 for `f32`) and the tables of powers of ten. The fast path is W. D. Clinger's, from "How to Read Floating Point Numbers Accurately" (1990) |
 
 `tests/oracle` and `bench/rust` depend on the crate, and `cargo` downloads it. No copy of it is in this repository.
 
@@ -22,6 +23,11 @@ The rounding is that of Rattle's standard library: `f64::from_str` and `f32::fro
 `rattle/library/core/src/str/parse_float.rt`, with their proofs, which are under the Apache License 2.0. This port
 calls them, and its contracts use their definition, `float_of` in `rattle/library/core/specs/Numbers/FloatText.antt`,
 and that of `begins`, `digits_len` and `point` from the same file.
+
+`mul-exact` in `fast_float2/proofs/Clinger.antt` restates a private lemma, `mul_values`, of
+`rattle/library/core/proofs/Values/Floats/LastPlaces.antt`, and `div-exact` beside it follows it. That file is
+therefore under both licenses, as its header says. The proofs cite the library's lemmas `round_same`, `round_whole`,
+`neg-round` and `with_sign-round`.
 
 ## The definition
 

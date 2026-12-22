@@ -5,8 +5,9 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.fast_float2.crate.given use scan-digits_from-given, scan-starts_at-given
-from Rattle.fast_float2.specs use digits_len, starts
+from Rattle.fast_float2.crate.given use fast-digits_value-given, scan-digits_from-given, scan-starts_at-given
+from Rattle.fast_float2.specs use digits_len, lead_value, starts
+from Prim.Native.Nat use ◌^◌
 from native.List use drop, length
 from std.Path use ◌≡◌
 
@@ -28,4 +29,16 @@ scan-starts_at = record {
       × (now.from + length now.word.now ≤ length now.s.now)
       × (starts now.word.now (drop now.from now.s.now) ≡ starts (drop now.k now.word.now) (drop (now.from + now.k) now.s.now));
   loop-k-measure = λ now. length now.word - now.k;
+}
+
+abbrev pub fast-digits_value {𝓁} : fast-digits_value-given {𝓁, _}
+fast-digits_value = record {
+  -- The digits before `i` are read into `value`.
+  loop-i = λ now.
+      (now.args.from ≤ now.i)
+      × (now.i ≤ length now.s.now)
+      × (now.args.from + digits_len (drop now.args.from now.s.now) ≡ now.i + digits_len (drop now.i now.s.now))
+      × (lead_value now.args.start (drop now.args.from now.s.now) ≡ lead_value now.value (drop now.i now.s.now))
+      × (now.value < 10 ^ 18);
+  loop-i-measure = λ now. length now.s - now.i;
 }

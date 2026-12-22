@@ -1,0 +1,171 @@
+-- Copyright 2026 The fast-float2-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The values that the standard library reads from digits and from an exponent, as one pass reads them.
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Numbers.Decimal use minus, value_after
+from Rattle.core.specs.Numbers.FloatText use exponent, number, point, without_point, without_sign
+from Rattle.core.specs.Text.Char use is_ascii_digit, to_ascii_lowercase
+from Rattle.fast_float2.crate.proofs.Valid use digits-le, digits-take, wp-take, ws-take
+from Rattle.fast_float2.specs use begins, digits_len, lead_value, sign_len
+from RattleGenerated.Prelude use
+    Bool, List, [], cond, drop, eqb, false, length, ltb, take, true, ℕ, ◌&&◌, ◌*◌, ◌+◌, ◌++◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use drop-drop, drop-take, get_elem?, length-drop, length-take, take-take
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.fast_float2.specs use decimal, exponent_len
+from std.Option use none, some
+from std.Path use ap, refl, sym, ◌∙◌
+
+-- The value of the digits at the start of a list is that of those digits.
+pub lead-value_after : (v : ℕ) (l : List ℕ) → value_after v (take (digits_len l) l) ≡ lead_value v l
+lead-value_after v [] = refl
+lead-value_after v (b ∷ rest) = go (is_ascii_digit b) refl (λ w. lead-value_after w rest)
+  where
+    go : (c : Bool) → is_ascii_digit b ≡ c
+        → ((w : ℕ) → value_after w (take (digits_len rest) rest) ≡ lead_value w rest)
+        → value_after v (take (digits_len (b ∷ rest)) (b ∷ rest)) ≡ lead_value v (b ∷ rest)
+    go true e ih =
+      let n : digits_len (b ∷ rest) ≡ suc (digits_len rest) = grind (e) in
+      rw (n, e) (ih (v * 10 + (b - 48)))
+    go false e _ =
+      let n : digits_len (b ∷ rest) ≡ 0 = grind (e) in
+      rw (n, e) refl
+
+pub begins-take : (b k : ℕ) (l : List ℕ) → 0 < k → begins b (take k l) ≡ begins b l
+begins-take _ zero _ positive = absurd (omega only (positive))
+begins-take _ (suc k) [] _ = refl
+begins-take _ (suc k) (x ∷ l) _ = refl
+
+-- An exponent, read whole.
+pub exponent-value : (mark : ℕ) (r : List ℕ)
+    → eqb (to_ascii_lowercase mark) 101 ≡ true
+    → 0 < digits_len (drop (sign_len r) r)
+    → exponent (take (1 + sign_len r + digits_len (drop (sign_len r) r)) (mark ∷ r))
+      ≡ some (cond (begins minus r) (0, lead_value 0 (drop (sign_len r) r)) (lead_value 0 (drop (sign_len r) r), 0))
+exponent-value mark r low some_digits =
+  let sg : ℕ = sign_len r in
+  let d : ℕ = digits_len (drop sg r) in
+  let one : 1 + sg + d ≡ suc (sg + d) = omega in
+  let sgle : sg ≤ 1 = grind in
+  let ws : without_sign (take (sg + d) r) ≡ take d (drop sg r) =
+    ws-take (sg + d) r (omega) ∙ ap (λ v. take v (drop sg r)) (omega) in
+  let ld : length (take d (drop sg r)) ≡ d = length-take d (drop sg r) ∙ omega (digits-le (drop sg r)) in
+  let dd : digits_len (take d (drop sg r)) ≡ d = digits-take d (drop sg r) ∙ omega in
+  let pos : ltb 0 d ≡ true = grind only (some_digits) in
+  let same : eqb d d ≡ true = grind in
+  let first : begins minus (take (sg + d) r) ≡ begins minus r = begins-take minus (sg + d) r (omega) in
+  let value : value_after 0 (take d (drop sg r)) ≡ lead_value 0 (drop sg r) = lead-value_after 0 (drop sg r) in
+  rw (one, ws, ld, dd, low, pos, same, first, value) refl
+
+-- The same at a place of a text, with the length that the definition gives.
+pub exponent-at : (s : List ℕ) (at mark : ℕ)
+    → get_elem? s at ≡ some mark
+    → eqb (to_ascii_lowercase mark) 101 ≡ true
+    → 0 < digits_len (drop (at + 1 + sign_len (drop (at + 1) s)) s)
+    → (exponent_len (drop at s) ≡ 1 + sign_len (drop (at + 1) s) + digits_len (drop (at + 1 + sign_len (drop (at + 1) s)) s))
+      × (exponent (take (1 + sign_len (drop (at + 1) s) + digits_len (drop (at + 1 + sign_len (drop (at + 1) s)) s)) (drop at s))
+        ≡ some (cond (begins minus (drop (at + 1) s))
+          (0, lead_value 0 (drop (at + 1 + sign_len (drop (at + 1) s)) s))
+          (lead_value 0 (drop (at + 1 + sign_len (drop (at + 1) s)) s), 0)))
+exponent-at s at mark found low some_digits =
+  let r : List ℕ = drop (at + 1) s in
+  let dd : drop (sign_len r) r ≡ drop (at + 1 + sign_len r) s = drop-drop (sign_len r) (at + 1) s in
+  let next : drop at s ≡ mark ∷ r = drop_next s at found in
+  let some_r : 0 < digits_len (drop (sign_len r) r) = rw dd some_digits in
+  let length_is : exponent_len (mark ∷ r) ≡ 1 + sign_len r + digits_len (drop (sign_len r) r) = grind (low, some_r) in
+  ( ap exponent_len next ∙ length_is ∙ ap (λ v. 1 + sign_len r + digits_len v) dd
+  , rw (next, sym dd) (exponent-value mark r low some_r) )
+
+-- The same with the sign's length and the end of the digits as the code has them.
+pub exponent-read : (s : List ℕ) (at mark sign end e : ℕ)
+    → get_elem? s at ≡ some mark
+    → eqb (to_ascii_lowercase mark) 101 ≡ true
+    → sign ≡ sign_len (drop (at + 1) s)
+    → end ≡ at + 1 + sign + digits_len (drop (at + 1 + sign) s)
+    → e ≡ lead_value 0 (drop (at + 1 + sign) s)
+    → at + 1 + sign < end
+    → (exponent_len (drop at s) ≡ end - at)
+      × (exponent (take (end - at) (drop at s)) ≡ some (cond (begins minus (drop (at + 1) s)) (0, e) (e, 0)))
+exponent-read s at mark sign end e found low hs he hv longer =
+  let sd : 0 < digits_len (drop (at + 1 + sign_len (drop (at + 1) s)) s) = rw (sym hs) (omega (he, longer)) in
+  let both = exponent-at s at mark found low sd in
+  let n : end - at ≡ 1 + sign_len (drop (at + 1) s) + digits_len (drop (at + 1 + sign_len (drop (at + 1) s)) s) =
+    rw (sym hs) (omega (he)) in
+  let v : lead_value 0 (drop (at + 1 + sign_len (drop (at + 1) s)) s) ≡ e = rw (sym hs) (sym hv) in
+  rw (n, ← v) both
+
+pub value_after-append : (v : ℕ) (xs ys : List ℕ) → value_after v (xs ++ ys) ≡ value_after (value_after v xs) ys
+value_after-append v [] ys = refl
+value_after-append v (b ∷ xs) ys = value_after-append (v * 10 + (b - 48)) xs ys
+
+-- What `number` reads from the digits, the point, the digits and an exponent at the start of a list.
+pub number-read-r : (r : List ℕ) (x up down : ℕ)
+    → 0 < digits_len r + digits_len (drop (digits_len r + cond (begins point (drop (digits_len r) r)) 1 0) r)
+    → exponent (take x (drop (digits_len r + cond (begins point (drop (digits_len r) r)) 1 0 + digits_len (drop (digits_len r + cond (begins point (drop (digits_len r) r)) 1 0) r)) r)) ≡ some (up, down)
+    → number (take (digits_len r + cond (begins point (drop (digits_len r) r)) 1 0 + digits_len (drop (digits_len r + cond (begins point (drop (digits_len r) r)) 1 0) r) + x) r)
+      ≡ some (decimal (lead_value (lead_value 0 r) (drop (digits_len r + cond (begins point (drop (digits_len r) r)) 1 0) r)) up (digits_len (drop (digits_len r + cond (begins point (drop (digits_len r) r)) 1 0) r) + down))
+number-read-r r x up down pos he =
+  let w : ℕ = digits_len r in
+  let p : ℕ = cond (begins point (drop w r)) 1 0 in
+  let q : ℕ = digits_len (drop (w + p) r) in
+  let K : ℕ = w + p + q + x in
+  let T : List ℕ = take K r in
+  let pp : p ≤ 1 = grind in
+  let f1 : digits_len T ≡ w = digits-take K r ∙ omega in
+  let f2 : drop w T ≡ take (K - w) (drop w r) = drop-take w K r in
+  let f3 : without_point (take (K - w) (drop w r)) ≡ take (K - w - p) (drop p (drop w r)) =
+    wp-take (K - w) (drop w r) (omega) in
+  let f4 : drop p (drop w r) ≡ drop (w + p) r = drop-drop p w r in
+  let R : List ℕ = take (K - w - p) (drop (w + p) r) in
+  let f5 : digits_len R ≡ q = digits-take (K - w - p) (drop (w + p) r) ∙ omega in
+  let f6 : drop q R ≡ take (K - w - p - q) (drop q (drop (w + p) r)) = drop-take q (K - w - p) (drop (w + p) r) in
+  let f7 : drop q (drop (w + p) r) ≡ drop (w + p + q) r = drop-drop q (w + p) r in
+  let f8 : K - w - p - q ≡ x = omega in
+  let l1 : length (take w T) ≡ w = length-take w T ∙ omega (length-take K r, digits-le r) in
+  let l2 : length (take q R) ≡ q =
+    length-take q R ∙ omega (length-take (K - w - p) (drop (w + p) r), length-drop (w + p) r, digits-le (drop (w + p) r)) in
+  let lt : ltb 0 (w + q) ≡ true = grind only (pos) in
+  let a1 : take w T ≡ take w r = take-take w K r ∙ ap (λ k. take k r) (omega) in
+  let a2 : take q R ≡ take q (drop (w + p) r) = take-take q (K - w - p) (drop (w + p) r) ∙ ap (λ k. take k (drop (w + p) r)) (omega) in
+  let v1 : value_after 0 (take w r ++ take q (drop (w + p) r))
+      ≡ lead_value (lead_value 0 r) (drop (w + p) r) =
+    value_after-append 0 (take w r) (take q (drop (w + p) r))
+      ∙ ap (λ v. value_after v (take q (drop (w + p) r))) (lead-value_after 0 r)
+      ∙ lead-value_after (lead_value 0 r) (drop (w + p) r) in
+  let l3 : length (take q (drop (w + p) r)) ≡ q =
+    length-take q (drop (w + p) r) ∙ omega (length-drop (w + p) r, digits-le (drop (w + p) r)) in
+  rw (f1, f2, f3, f4, f5, f6, f7, f8, l1, l2, lt, he, a1, a2, v1, l3) refl
+
+-- The same at the places in a text that one pass finds.
+pub number-read : (t : List ℕ) (we p fe e up down whole m : ℕ)
+    → we ≡ sign_len t + digits_len (drop (sign_len t) t)
+    → p ≡ cond (begins point (drop we t)) 1 0
+    → fe ≡ we + p + digits_len (drop (we + p) t)
+    → exponent (take e (drop fe t)) ≡ some (up, down)
+    → 0 < (we - sign_len t) + (fe - (we + p))
+    → whole ≡ lead_value 0 (drop (sign_len t) t)
+    → m ≡ lead_value whole (drop (we + p) t)
+    → number (without_sign (take (fe + e) t)) ≡ some (decimal m up (fe - (we + p) + down))
+number-read t we p fe e up down whole m hwe hp hfe he pos hwh hm =
+  let sg : ℕ = sign_len t in
+  let r : List ℕ = drop sg t in
+  let W : ℕ = digits_len r in
+  let P : ℕ = cond (begins point (drop W r)) 1 0 in
+  let Q : ℕ = digits_len (drop (W + P) r) in
+  let d1 : drop W r ≡ drop we t = drop-drop W sg t ∙ ap (λ v. drop v t) (omega (hwe)) in
+  let bP : P ≡ p = ap (λ v. cond (begins point v) 1 0) d1 ∙ sym hp in
+  let d2 : drop (W + P) r ≡ drop (we + p) t = drop-drop (W + P) sg t ∙ ap (λ v. drop v t) (omega (hwe, bP)) in
+  let cQ : Q ≡ digits_len (drop (we + p) t) = ap digits_len d2 in
+  let d3 : drop (W + P + Q) r ≡ drop fe t = drop-drop (W + P + Q) sg t ∙ ap (λ v. drop v t) (omega (hwe, bP, cQ, hfe)) in
+  let he2 : exponent (take e (drop (W + P + Q) r)) ≡ some (up, down) = rw d3 he in
+  let pos2 : 0 < W + Q = omega (pos, hwe, hfe, cQ, bP) in
+  let main = number-read-r r e up down pos2 he2 in
+  let sgle : sg ≤ fe + e = omega (hwe, hfe) in
+  let ws : without_sign (take (fe + e) t) ≡ take (fe + e - sg) r = ws-take (fe + e) t sgle in
+  let k : fe + e - sg ≡ W + P + Q + e = omega (hwe, hfe, cQ, bP) in
+  let mm : lead_value (lead_value 0 r) (drop (W + P) r) ≡ m =
+    ap (λ X. lead_value (lead_value 0 r) X) d2 ∙ ap (λ v. lead_value v (drop (we + p) t)) (sym hwh) ∙ sym hm in
+  let dd : Q + down ≡ fe - (we + p) + down = omega (hfe, cQ) in
+  ap number ws ∙ ap (λ v. number (take v r)) k ∙ main ∙ ap (λ X. some (decimal X up (Q + down))) mm
+    ∙ ap (λ v. some (decimal m up v)) dd

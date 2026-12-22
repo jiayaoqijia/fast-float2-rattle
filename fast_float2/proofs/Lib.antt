@@ -9,6 +9,10 @@ pub mod Scan
 pub mod Ascii
 pub mod Valid
 pub mod Parse
+pub mod Values
+pub mod Clinger
+pub mod Tables
+pub mod Fast
 
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.fast_float2.crate.proofs.Lists use
