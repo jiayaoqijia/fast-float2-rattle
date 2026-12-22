@@ -1,0 +1,17 @@
+-- Copyright 2026 The fast-float2-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod Lists
+pub mod Scan
+pub mod Ascii
+pub mod Valid
+pub mod Parse
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.fast_float2.crate.proofs.Lists use
+    begins-next, begins-past, digits-next, digits-past, starts-done, starts-next, starts-short
+
+pub ruleset default_tactic = (auto)

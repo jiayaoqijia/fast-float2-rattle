@@ -1,0 +1,73 @@
+-- Copyright 2026 The fast-float2-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- Which part of a text is read as a float, and which float that is. The float of a text is that of Rattle's standard
+-- library, `float_of`: the nearest one to the decimal number, and of two that are as near the even one.
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Numbers.Decimal use minus, plus
+from Rattle.core.specs.Numbers.FloatText use float_of, point
+from Rattle.core.specs.Text.Char use to_ascii_lowercase
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false, leb, length, ltb, refl, take, true,
+    ℕ, ◌%◌, ◌&&◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+pub from RattleIeee.Float use Float, Format, binary32, binary64
+pub from Rattle.core.specs.Numbers.FloatText use digits_len, begins
+from std.Option use none, some
+
+-- One byte for a sign, `-` or `+`, or none.
+abbrev pub sign_len : List ℕ → ℕ
+sign_len text = cond (begins minus text || begins plus text) 1 0
+
+-- `e` or `E`, perhaps a sign, and at least one digit; otherwise nothing of the text is the exponent.
+abbrev pub exponent_len : List ℕ → ℕ
+exponent_len [] = 0
+exponent_len (mark ∷ rest) =
+    let d = digits_len (drop (sign_len rest) rest) in
+    cond (eqb (to_ascii_lowercase mark) 101 && ltb 0 d) (1 + sign_len rest + d) 0
+
+-- Digits, perhaps a point and more digits, at least one digit in all, and an exponent if there is one.
+abbrev pub number_len : List ℕ → Option ℕ
+number_len text =
+    let w = digits_len text in
+    let p = cond (begins point (drop w text)) 1 0 in
+    let f = digits_len (drop (w + p) text) in
+    cond (ltb 0 (w + f)) (some (w + p + f + exponent_len (drop (w + p + f) text))) none
+
+-- Whether the text begins with the word, in any case. The word is in lowercase.
+abbrev pub starts : List ℕ → List ℕ → Bool
+starts [] _ = true
+starts (_ ∷ _) [] = false
+starts (w ∷ word) (b ∷ text) = eqb (to_ascii_lowercase b) w && starts word text
+
+abbrev pub inf_word : List ℕ
+inf_word = [ 105, 110, 102 ]
+
+abbrev pub infinity_word : List ℕ
+infinity_word = [ 105, 110, 102, 105, 110, 105, 116, 121 ]
+
+abbrev pub nan_word : List ℕ
+nan_word = [ 110, 97, 110 ]
+
+-- `infinity`, `inf` or `nan`, in any case, as long as the text has.
+abbrev pub named_len : List ℕ → ℕ
+named_len text = cond (starts infinity_word text) 8 (cond (starts inf_word text || starts nan_word text) 3 0)
+
+-- How long the float is that the text begins with: a sign, then a number or a name. None if it begins with none.
+abbrev pub float_len : List ℕ → Option ℕ
+float_len text =
+    let rest = drop (sign_len text) text in
+    elim (number_len rest) [
+      | some n ↦ some (sign_len text + n)
+      | none ↦ cond (ltb 0 (named_len rest)) (some (sign_len text + named_len rest)) none
+    ]
+
+-- What `parse_partial` gives: the float that the text begins with, and its length.
+abbrev pub Partial : {A Error : Type 0} → (A → Float) → Format → List ℕ → Result (A × ℕ) Error → Type 0
+Partial value f text (Ok found) = (float_len text ≡ some found.1) × (float_of f (take found.1 text) ≡ some (value found.0))
+Partial _ _ text (Err _) = float_len text ≡ none
+
+-- What `parse` gives: the float, if the whole text is one.
+abbrev pub Whole : {A Error : Type 0} → (A → Float) → Format → List ℕ → Result A Error → Type 0
+Whole value f text (Ok x) = (float_len text ≡ some (length text)) × (float_of f text ≡ some (value x))
+Whole _ _ text (Err _) = float_len text ≢ some (length text)

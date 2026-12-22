@@ -1,0 +1,76 @@
+-- Copyright 2026 The fast-float2-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- What the definitions give one byte further on.
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_next
+from Rattle.core.specs.Text.Char use is_ascii_digit, to_ascii_lowercase
+from Rattle.core.specs.Numbers.FloatText use point
+from Rattle.fast_float2.specs use begins, digits_len, exponent_len, float_len, named_len, number_len, sign_len, starts
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, ltb, true, ℕ, ◌&&◌, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use drop-drop, drop_of_length-le, get_elem?
+from std.Option use none, some
+from std.Path use ap, refl, sym, ◌∙◌
+
+pub digits-next : (l : List ℕ) (i x : ℕ) → get_elem? l i ≡ some x
+    → digits_len (drop i l) ≡ cond (is_ascii_digit x) (1 + digits_len (drop (i + 1) l)) 0
+digits-next l i x found = ap digits_len (drop_next l i found)
+
+pub digits-past : (l : List ℕ) (i : ℕ) → length l ≤ i → digits_len (drop i l) ≡ 0
+digits-past l i past = ap digits_len (drop_of_length-le l past)
+
+pub begins-next : (l : List ℕ) (i x b : ℕ) → get_elem? l i ≡ some x → begins b (drop i l) ≡ eqb x b
+begins-next l i x b found = ap (begins b) (drop_next l i found)
+
+pub begins-past : (l : List ℕ) (i b : ℕ) → length l ≤ i → begins b (drop i l) ≡ false
+begins-past l i b past = ap (begins b) (drop_of_length-le l past)
+
+pub starts-next : (word l : List ℕ) (k i w x : ℕ) → get_elem? word k ≡ some w → get_elem? l i ≡ some x
+    → starts (drop k word) (drop i l) ≡ (eqb (to_ascii_lowercase x) w && starts (drop (k + 1) word) (drop (i + 1) l))
+starts-next word l k i w x at found =
+  ap (λ v. starts v (drop i l)) (drop_next word k at) ∙ ap (starts (w ∷ drop (k + 1) word)) (drop_next l i found)
+
+pub starts-done : (word l : List ℕ) (k : ℕ) → length word ≤ k → starts (drop k word) l ≡ true
+starts-done word l k past = ap (λ v. starts v l) (drop_of_length-le word past)
+
+-- A word is longer than what is left of the text.
+pub starts-short : (word l : List ℕ) → length l < length word → starts word l ≡ false
+starts-short [] _ short = absurd (omega only short)
+starts-short (_ ∷ _) [] _ = refl
+starts-short (w ∷ word) (b ∷ l) short = ap (λ v. eqb (to_ascii_lowercase b) w && v) (starts-short word l (omega only short)) ∙ grind
+
+pub exponent-next : (l : List ℕ) (at m : ℕ) → get_elem? l at ≡ some m
+    → exponent_len (drop at l)
+      ≡ cond (eqb (to_ascii_lowercase m) 101 && ltb 0 (digits_len (drop (at + 1 + sign_len (drop (at + 1) l)) l)))
+          (1 + sign_len (drop (at + 1) l) + digits_len (drop (at + 1 + sign_len (drop (at + 1) l)) l)) 0
+exponent-next l at m found =
+  let r : List ℕ = drop (at + 1) l in
+  let dd : drop (sign_len r) r ≡ drop (at + 1 + sign_len r) l = drop-drop (sign_len r) (at + 1) l in
+  ap exponent_len (drop_next l at found)
+    ∙ ap (λ v. cond (eqb (to_ascii_lowercase m) 101 && ltb 0 (digits_len v)) (1 + sign_len r + digits_len v) 0) dd
+
+pub exponent-past : (l : List ℕ) (at : ℕ) → length l ≤ at → exponent_len (drop at l) ≡ 0
+exponent-past l at past = ap exponent_len (drop_of_length-le l past)
+
+-- `float_len` of a text that begins with a number, from the places that the scanner finds.
+pub float_len-number : (t : List ℕ) (we p fe e : ℕ)
+    → we ≡ sign_len t + digits_len (drop (sign_len t) t)
+    → p ≡ cond (begins point (drop we t)) 1 0
+    → fe ≡ we + p + digits_len (drop (we + p) t)
+    → e ≡ exponent_len (drop fe t)
+    → 0 < (we - sign_len t) + (fe - (we + p))
+    → float_len t ≡ some (fe + e)
+float_len-number t we p fe e s2 s3 s4 s5 pos =
+  let r : List ℕ = drop (sign_len t) t in
+  let w : ℕ = digits_len r in
+  let a1 : drop w r ≡ drop we t = drop-drop w (sign_len t) t ∙ ap (λ v. drop v t) (omega only (s2)) in
+  let a2 : drop (w + p) r ≡ drop (we + p) t = drop-drop (w + p) (sign_len t) t ∙ ap (λ v. drop v t) (omega only (s2)) in
+  let f : ℕ = digits_len (drop (we + p) t) in
+  let a3 : drop (w + p + f) r ≡ drop fe t =
+    drop-drop (w + p + f) (sign_len t) t ∙ ap (λ v. drop v t) (omega only (s2, s4)) in
+  let b3 : cond (begins point (drop w r)) 1 0 ≡ p = ap (λ v. cond (begins point v) 1 0) a1 ∙ sym s3 in
+  let c : ltb 0 (w + f) ≡ true = grind only (s2, s4, pos) in
+  let nl : number_len r ≡ some (w + p + f + e) = rw (b3, a2, a3, ← s5, c) refl in
+  rw nl (ap some (omega only (s2, s4)))

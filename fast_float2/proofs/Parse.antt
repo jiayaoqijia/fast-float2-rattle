@@ -1,0 +1,116 @@
+-- Copyright 2026 The fast-float2-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The parsers give what the scanner measured, read by the standard library.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Parse ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Text.Characters use utf8_of_ascii
+from Rattle.fast_float2.crate.needs use
+    impl-FastFloat-for-f32-parse_float-returns-goal, impl-FastFloat-for-f32-parse_float_partial-returns-goal,
+    impl-FastFloat-for-f64-parse_float-returns-goal, impl-FastFloat-for-f64-parse_float_partial-returns-goal
+from Rattle.fast_float2.crate.proofs.Ascii use ab-float, ascii-of
+from Rattle.fast_float2.crate.proofs.Valid use float-valid
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], cond, drop, eqb, false, inl, inr, length, take, true, ℕ, ◌+◌,
+    ◌≡◌
+from RattleIeee.Float use binary32, binary64
+from native.List use take-length
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub impl-FastFloat-for-f64-parse_float_partial-returns {𝓁} : impl-FastFloat-for-f64-parse_float_partial-returns-goal {𝓁}
+impl-FastFloat-for-f64-parse_float_partial-returns known = elim known.match-float_len.branch [
+  | inl way ↦ rw way.value-is (sym known.float_len.ensures.value ∙ way.in-None.is)
+  | inr way ↦
+      let fl = sym known.float_len.ensures.value ∙ way.in-Some.is in
+      let picked = way.index-prefix.ensures.value in
+      elim way.match-from_utf8.branch [
+        | inl u ↦
+            let fu = rw u.in-Ok.is at way.from_utf8.ensures.value in
+            let same = fu.1 ∙ picked in
+            elim u.match-from_str.branch [
+              | inl o ↦
+                  let got = (u.from_str.ensures.value o.in-Ok-from_str.field-0).0 o.in-Ok-from_str.is in
+                  rw (way.value-is, u.value-is, o.value-is) (fl, rw same at got)
+              | inr o ↦
+                  let v = float-valid binary64 known.args.s.now way.in-Some.field-0 fl in
+                  let ok = (u.from_str.ensures.value v.0).1 (rw (← same) at v.1) in
+                  absurd (cc (ok, o.in-Err.is))
+            ]
+        | inr u ↦
+            let bad = rw u.in-Err-from_utf8.is at way.from_utf8.ensures.value in
+            let n = way.in-Some.field-0 in
+            let t = known.args.s.now in
+            absurd (bad (rw (← picked) at (utf8_of_ascii (take n t) (ascii-of (take n t) (ab-float t n fl)))))
+      ]
+]
+
+pub impl-FastFloat-for-f64-parse_float-returns {𝓁} : impl-FastFloat-for-f64-parse_float-returns-goal {𝓁}
+impl-FastFloat-for-f64-parse_float-returns known = elim known.match-parse_float_partial.branch [
+  | inl way ↦
+      let part = rw way.in-Ok.is at known.parse_float_partial.ensures.value in
+      elim way.if-n-len.branch [
+        | inl w ↦
+            let n_is : way.in-Ok.field-0.1 ≡ length known.args.s.now = omega (w.if-n-len.is, way.len.ensures.value) in
+            let whole = rw (n_is, take-length known.args.s.now) at part.1 in
+            rw (way.value-is, w.value-is) (rw n_is at part.0, whole)
+        | inr w ↦
+            rw (way.value-is, w.value-is)
+              (λ both.
+                let same : way.in-Ok.field-0.1 ≡ length known.args.s.now = cc (sym part.0 ∙ both) in
+                absurd (omega (w.if-n-len.is, same, way.len.ensures.value)))
+      ]
+  | inr way ↦
+      let part = rw way.in-Err.is at known.parse_float_partial.ensures.value in
+      rw way.value-is (λ both. absurd (cc (sym part ∙ both)))
+]
+
+-- The same for f32.
+
+pub impl-FastFloat-for-f32-parse_float_partial-returns {𝓁} : impl-FastFloat-for-f32-parse_float_partial-returns-goal {𝓁}
+impl-FastFloat-for-f32-parse_float_partial-returns known = elim known.match-float_len.branch [
+  | inl way ↦ rw way.value-is (sym known.float_len.ensures.value ∙ way.in-None.is)
+  | inr way ↦
+      let fl = sym known.float_len.ensures.value ∙ way.in-Some.is in
+      let picked = way.index-prefix.ensures.value in
+      elim way.match-from_utf8.branch [
+        | inl u ↦
+            let fu = rw u.in-Ok.is at way.from_utf8.ensures.value in
+            let same = fu.1 ∙ picked in
+            elim u.match-from_str.branch [
+              | inl o ↦
+                  let got = (u.from_str.ensures.value o.in-Ok-from_str.field-0).0 o.in-Ok-from_str.is in
+                  rw (way.value-is, u.value-is, o.value-is) (fl, rw same at got)
+              | inr o ↦
+                  let v = float-valid binary32 known.args.s.now way.in-Some.field-0 fl in
+                  let ok = (u.from_str.ensures.value v.0).1 (rw (← same) at v.1) in
+                  absurd (cc (ok, o.in-Err.is))
+            ]
+        | inr u ↦
+            let bad = rw u.in-Err-from_utf8.is at way.from_utf8.ensures.value in
+            let n = way.in-Some.field-0 in
+            let t = known.args.s.now in
+            absurd (bad (rw (← picked) at (utf8_of_ascii (take n t) (ascii-of (take n t) (ab-float t n fl)))))
+      ]
+]
+
+pub impl-FastFloat-for-f32-parse_float-returns {𝓁} : impl-FastFloat-for-f32-parse_float-returns-goal {𝓁}
+impl-FastFloat-for-f32-parse_float-returns known = elim known.match-parse_float_partial.branch [
+  | inl way ↦
+      let part = rw way.in-Ok.is at known.parse_float_partial.ensures.value in
+      elim way.if-n-len.branch [
+        | inl w ↦
+            let n_is : way.in-Ok.field-0.1 ≡ length known.args.s.now = omega (w.if-n-len.is, way.len.ensures.value) in
+            let whole = rw (n_is, take-length known.args.s.now) at part.1 in
+            rw (way.value-is, w.value-is) (rw n_is at part.0, whole)
+        | inr w ↦
+            rw (way.value-is, w.value-is)
+              (λ both.
+                let same : way.in-Ok.field-0.1 ≡ length known.args.s.now = cc (sym part.0 ∙ both) in
+                absurd (omega (w.if-n-len.is, same, way.len.ensures.value)))
+      ]
+  | inr way ↦
+      let part = rw way.in-Err.is at known.parse_float_partial.ensures.value in
+      rw way.value-is (λ both. absurd (cc (sym part ∙ both)))
+]

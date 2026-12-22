@@ -1,0 +1,44 @@
+// Copyright 2026 The fast-float2-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Reading the number at the start of a field, and a proof of which float it is.
+
+#![targets("x86_64-linux")]
+
+ghost { from Rattle.fast_float2.specs use Float, binary64 };
+ghost { from Rattle.core.specs.Numbers.FloatText use float_of };
+
+/// The number that a field begins with, and how many bytes it takes. What comes back is the float that the standard
+/// library reads from those bytes: the nearest one to the decimal number.
+#[total]
+pub fn leading(field: &[u8]) -> Option<(f64, usize)>
+    ensures { (x : Float) (n : ℕ) → result ≡ Some (x, n) → float_of binary64 (take n field.now) ≡ Some x }
+{
+    match fast_float2::parse_partial::<f64>(field) {
+        Ok(found) => Some(found),
+        Err(_) => None,
+    }
+}
+
+#[unconfined]
+fn main() {
+    assert!(fast_float2::parse::<f64>(b"0.1").unwrap().to_bits() == 0x3FB9_9999_9999_999A);
+    assert!(fast_float2::parse::<f64>(b"1e400").unwrap() == f64::INFINITY);
+    assert!(fast_float2::parse::<f64>(b"-Infinity").unwrap() == f64::NEG_INFINITY);
+    assert!(fast_float2::parse::<f64>(b"nan").unwrap().is_nan());
+    assert!(fast_float2::parse::<f64>(b"12.5kg").is_err());
+    assert!(fast_float2::parse::<f32>(b"16777217").unwrap() == 16777216.0);
+    assert!(fast_float2::parse::<f64>(b"9007199254740993").unwrap() == 9007199254740992.0);
+    match leading(b"12.5kg") {
+        Some((x, n)) => println!("12.5kg begins with {} in {} bytes", x, n),
+        None => println!("12.5kg begins with no number"),
+    }
+    match leading(b"2.2250738585072011e-308 is the hard one") {
+        Some((x, n)) => println!("it reads {:e} from {} bytes", x, n),
+        None => println!("no number"),
+    }
+    match leading(b"kg") {
+        Some(_) => println!("kg begins with a number"),
+        None => println!("kg begins with no number"),
+    }
+}

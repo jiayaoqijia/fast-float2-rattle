@@ -1,0 +1,31 @@
+-- Copyright 2026 The fast-float2-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.fast_float2.crate.given use scan-digits_from-given, scan-starts_at-given
+from Rattle.fast_float2.specs use digits_len, starts
+from native.List use drop, length
+from std.Path use ◌≡◌
+
+abbrev pub scan-digits_from {𝓁} : scan-digits_from-given {𝓁, _}
+scan-digits_from = record {
+  -- The digits from `from` on are those before `i` and those from `i` on.
+  loop-i = λ now.
+      (now.args.from ≤ now.i)
+      × (now.i ≤ length now.s.now)
+      × (now.args.from + digits_len (drop now.args.from now.s.now) ≡ now.i + digits_len (drop now.i now.s.now));
+  loop-i-measure = λ now. length now.s - now.i;
+}
+
+abbrev pub scan-starts_at {𝓁} : scan-starts_at-given {𝓁, _}
+scan-starts_at = record {
+  -- The first `k` bytes of the word are there.
+  loop-k = λ now.
+      (now.k ≤ length now.word.now)
+      × (now.from + length now.word.now ≤ length now.s.now)
+      × (starts now.word.now (drop now.from now.s.now) ≡ starts (drop now.k now.word.now) (drop (now.from + now.k) now.s.now));
+  loop-k-measure = λ now. length now.word - now.k;
+}

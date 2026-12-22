@@ -1,0 +1,15 @@
+{
+  "name": "fast-float2-rattle",
+  "owner": {
+    "name": "jiayaoqijia",
+    "url": "https://github.com/jiayaoqijia"
+  },
+  "description": "Use fast-float2-rattle, a proved float parser for Rattle: f64 and f32 from decimal text, the whole text or the float at its start, rounded to nearest as the standard library reads it.",
+  "plugins": [
+    {
+      "name": "fast-float2-rattle",
+      "source": "./",
+      "description": "Use fast-float2-rattle, a proved float parser for Rattle: f64 and f32 from decimal text, the whole text or the float at its start, rounded to nearest as the standard library reads it."
+    }
+  ]
+}

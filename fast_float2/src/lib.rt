@@ -1,0 +1,114 @@
+// Copyright 2026 The fast-float2-rattle Authors
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Reading `f32` and `f64` from decimal text, rounded to nearest, with the interface of the Rust crate `fast-float2`.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod scan;
+
+use core::str::FromStr;
+pub use scan::float_len;
+
+/// The error of a text that has no float at its start, or that isn't a float as a whole.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Error;
+
+/// A float that can be read from text: `f32` and `f64`.
+pub trait FastFloat {
+    /// The format, `binary32` or `binary64`.
+    ghost format: { specs.Format };
+    /// The float that a value is.
+    ghost value: { Self → specs.Float };
+
+    /// The float that the whole text is.
+    fn parse_float(s: &[u8]) -> Result<Self, Error>
+        ensures { specs.Whole value format s.now result };
+
+    /// The float that the text begins with, and how many bytes it takes.
+    fn parse_float_partial(s: &[u8]) -> Result<(Self, usize), Error>
+        ensures { specs.Partial value format s.now result };
+}
+
+impl FastFloat for f64 {
+    ghost format = { specs.binary64 };
+    ghost value = { λ x. x };
+
+    fn parse_float(s: &[u8]) -> Result<f64, Error> {
+        match f64::parse_float_partial(s) {
+            Ok((x, n)) => {
+                if n == s.len() {
+                    Ok(x)
+                } else {
+                    Err(Error)
+                }
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    fn parse_float_partial(s: &[u8]) -> Result<(f64, usize), Error> {
+        match float_len(s) {
+            None => Err(Error),
+            Some(n) => {
+                let prefix = &s[..n];
+                match core::str::from_utf8(prefix) {
+                    Ok(text) => match f64::from_str(text) {
+                        Ok(x) => Ok((x, n)),
+                        Err(_) => Err(Error),
+                    },
+                    Err(_) => Err(Error),
+                }
+            }
+        }
+    }
+}
+
+impl FastFloat for f32 {
+    ghost format = { specs.binary32 };
+    ghost value = { λ x. x };
+
+    fn parse_float(s: &[u8]) -> Result<f32, Error> {
+        match f32::parse_float_partial(s) {
+            Ok((x, n)) => {
+                if n == s.len() {
+                    Ok(x)
+                } else {
+                    Err(Error)
+                }
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    fn parse_float_partial(s: &[u8]) -> Result<(f32, usize), Error> {
+        match float_len(s) {
+            None => Err(Error),
+            Some(n) => {
+                let prefix = &s[..n];
+                match core::str::from_utf8(prefix) {
+                    Ok(text) => match f32::from_str(text) {
+                        Ok(x) => Ok((x, n)),
+                        Err(_) => Err(Error),
+                    },
+                    Err(_) => Err(Error),
+                }
+            }
+        }
+    }
+}
+
+/// The float that the whole text is, or an error.
+pub fn parse<T: FastFloat>(s: &[u8]) -> Result<T, Error>
+    ensures { specs.Whole T-FastFloat.value T-FastFloat.format s.now result }
+{
+    T::parse_float(s)
+}
+
+/// The float that the text begins with, and how many bytes it takes, or an error if it begins with none.
+pub fn parse_partial<T: FastFloat>(s: &[u8]) -> Result<(T, usize), Error>
+    ensures { specs.Partial T-FastFloat.value T-FastFloat.format s.now result }
+{
+    T::parse_float_partial(s)
+}

@@ -1,0 +1,224 @@
+-- Copyright 2026 The fast-float2-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The part of a text that `float_len` measures is a float to Rattle's standard library: `float_of` gives one.
+
+from Prim.Native.Nat use min, suc, zero
+from Rattle.core.specs.Numbers.Decimal use minus, plus, value_after
+from Rattle.core.specs.Numbers.FloatText use
+    Number, exponent, float_of, named, number, point, scaled, spells, unsigned_float_of, without_point, without_sign
+from Rattle.core.specs.Text.Char use is_ascii_digit, to_ascii_lowercase
+from Rattle.core.specs.Traits.Cmp use list_eq
+from Rattle.fast_float2.specs use
+    begins, digits_len, exponent_len, float_len, inf_word, infinity_word, named_len, nan_word, number_len, sign_len,
+    starts
+from RattleIeee.Float use Float, Format
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, ltb, take, true, ℕ, ⊤, ◌&&◌, ◌+◌, ◌-◌, ◌<◌,
+    ◌++◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use drop-drop, drop-take, length-drop, length-take
+from std.List use map
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+abbrev pub is_some : {A : Type 0} → Option A → Bool
+is_some (some _) = true
+is_some none = false
+
+pub found-some : {A : Type 0} (o : Option A) → is_some o ≡ true → (x : A) × (o ≡ some x)
+found-some (some x) _ = (x, refl)
+found-some none h = absurd (grind only (h))
+
+pub digits-take : (k : ℕ) (l : List ℕ) → digits_len (take k l) ≡ min k (digits_len l)
+digits-take zero l = omega
+digits-take (suc k) [] = omega
+digits-take (suc k) (b ∷ l) = go (is_ascii_digit b) refl (digits-take k l)
+  where
+    go : (c : Bool) → is_ascii_digit b ≡ c → digits_len (take k l) ≡ min k (digits_len l)
+        → digits_len (take (suc k) (b ∷ l)) ≡ min (suc k) (digits_len (b ∷ l))
+    go true e ih = grind (e, ih)
+    go false e _ = grind (e)
+
+pub digits-le : (l : List ℕ) → digits_len l ≤ length l
+digits-le [] = omega
+digits-le (b ∷ l) = go (is_ascii_digit b) refl (digits-le l)
+  where
+    go : (c : Bool) → is_ascii_digit b ≡ c → digits_len l ≤ length l → digits_len (b ∷ l) ≤ length (b ∷ l)
+    go true e ih = grind (e, ih)
+    go false e _ = grind (e)
+
+pub wp-take : (k : ℕ) (l : List ℕ) → cond (begins point l) 1 0 ≤ k
+    → without_point (take k l) ≡ take (k - cond (begins point l) 1 0) (drop (cond (begins point l) 1 0) l)
+wp-take zero l _ =
+  let z : 0 - cond (begins point l) 1 0 ≡ 0 = omega in sym (ap (λ v. take v (drop (cond (begins point l) 1 0) l)) z)
+wp-take (suc k) [] _ = let z : suc k - 0 ≡ suc k = omega in sym (ap (λ v. take v []) z)
+wp-take (suc k) (x ∷ l) _ = go (eqb x point) refl
+  where
+    go : (c : Bool) → eqb x point ≡ c
+        → without_point (x ∷ take k l) ≡ take (suc k - cond (eqb x point) 1 0) (drop (cond (eqb x point) 1 0) (x ∷ l))
+    go true e =
+      let z : suc k - 1 ≡ k = omega in
+      ap (λ v. cond v (take k l) (x ∷ take k l)) e
+        ∙ sym (ap (λ v. take (suc k - cond v 1 0) (drop (cond v 1 0) (x ∷ l))) e ∙ ap (λ v. take v l) z)
+    go false e =
+      let z : suc k - 0 ≡ suc k = omega in
+      ap (λ v. cond v (take k l) (x ∷ take k l)) e
+        ∙ sym (ap (λ v. take (suc k - cond v 1 0) (drop (cond v 1 0) (x ∷ l))) e ∙ ap (λ v. take v (x ∷ l)) z)
+
+pub ws-take : (k : ℕ) (l : List ℕ) → sign_len l ≤ k → without_sign (take k l) ≡ take (k - sign_len l) (drop (sign_len l) l)
+ws-take zero l _ =
+  let z : 0 - sign_len l ≡ 0 = omega in sym (ap (λ v. take v (drop (sign_len l) l)) z)
+ws-take (suc k) [] _ = let z : suc k - 0 ≡ suc k = omega in sym (ap (λ v. take v []) z)
+ws-take (suc k) (x ∷ l) _ = go (eqb x minus || eqb x plus) refl
+  where
+    go : (c : Bool) → (eqb x minus || eqb x plus) ≡ c
+        → without_sign (x ∷ take k l) ≡ take (suc k - sign_len (x ∷ l)) (drop (sign_len (x ∷ l)) (x ∷ l))
+    go true e =
+      let z : suc k - 1 ≡ k = omega in
+      ap (λ v. cond v (take k l) (x ∷ take k l)) e
+        ∙ sym (ap (λ v. take (suc k - cond v 1 0) (drop (cond v 1 0) (x ∷ l))) e ∙ ap (λ v. take v l) z)
+    go false e =
+      let z : suc k - 0 ≡ suc k = omega in
+      ap (λ v. cond v (take k l) (x ∷ take k l)) e
+        ∙ sym (ap (λ v. take (suc k - cond v 1 0) (drop (cond v 1 0) (x ∷ l))) e ∙ ap (λ v. take v (x ∷ l)) z)
+
+pub exp-take : (l : List ℕ) → is_some (exponent (take (exponent_len l) l)) ≡ true
+exp-take [] = refl
+exp-take (m ∷ r) = go (eqb (to_ascii_lowercase m) 101 && ltb 0 (digits_len (drop (sign_len r) r))) refl
+  where
+    go : (c : Bool) → (eqb (to_ascii_lowercase m) 101 && ltb 0 (digits_len (drop (sign_len r) r))) ≡ c
+        → is_some (exponent (take (exponent_len (m ∷ r)) (m ∷ r))) ≡ true
+    go false e =
+      subst (λ v. is_some (exponent (take (cond v (1 + sign_len r + digits_len (drop (sign_len r) r)) 0) (m ∷ r))) ≡ true)
+        (sym e) refl
+    go true e =
+      let sg : ℕ = sign_len r in
+      let d : ℕ = digits_len (drop sg r) in
+      let one : 1 + sg + d ≡ suc (sg + d) = omega in
+      let ws : without_sign (take (sg + d) r) ≡ take d (drop sg r) =
+        ws-take (sg + d) r (omega) ∙ ap (λ v. take v (drop sg r)) (omega) in
+      let ld : length (take d (drop sg r)) ≡ d = length-take d (drop sg r) ∙ omega (digits-le (drop sg r)) in
+      let dd : digits_len (take d (drop sg r)) ≡ d = digits-take d (drop sg r) ∙ omega in
+      let body : is_some (exponent (m ∷ take (sg + d) r)) ≡ true =
+        let low : eqb (to_ascii_lowercase m) 101 ≡ true = grind only (e) in
+        let pos : ltb 0 d ≡ true = grind only (e) in
+        let same : eqb d d ≡ true = grind in
+        rw (ws, ld, dd, low, pos, same) refl in
+      subst (λ v. is_some (exponent (take (cond v (1 + sg + d) 0) (m ∷ r))) ≡ true) (sym e)
+        (subst (λ v. is_some (exponent (take v (m ∷ r))) ≡ true) (sym one) body)
+
+pub scaled-some : (a b : List ℕ) (o : Option (ℕ × ℕ)) → is_some o ≡ true → is_some (scaled a b o) ≡ true
+scaled-some _ _ (some _) _ = refl
+scaled-some _ _ none h = h
+
+-- A number that `number_len` measures is a number to `number`.
+pub number-take : (r : List ℕ) → 0 < digits_len r + digits_len (drop (digits_len r + cond (begins point (drop (digits_len r) r)) 1 0) r)
+    → is_some (number (take (digits_len r + cond (begins point (drop (digits_len r) r)) 1 0
+        + digits_len (drop (digits_len r + cond (begins point (drop (digits_len r) r)) 1 0) r)
+        + exponent_len (drop (digits_len r + cond (begins point (drop (digits_len r) r)) 1 0
+            + digits_len (drop (digits_len r + cond (begins point (drop (digits_len r) r)) 1 0) r)) r)) r)) ≡ true
+number-take r pos =
+  let w : ℕ = digits_len r in
+  let p : ℕ = cond (begins point (drop w r)) 1 0 in
+  let q : ℕ = digits_len (drop (w + p) r) in
+  let x : ℕ = exponent_len (drop (w + p + q) r) in
+  let K : ℕ = w + p + q + x in
+  let T : List ℕ = take K r in
+  let pp : p ≤ 1 = grind in
+  let f1 : digits_len T ≡ w = digits-take K r ∙ omega in
+  let f2 : drop w T ≡ take (K - w) (drop w r) = drop-take w K r in
+  let f3 : without_point (take (K - w) (drop w r)) ≡ take (K - w - p) (drop p (drop w r)) =
+    wp-take (K - w) (drop w r) (omega) in
+  let f4 : drop p (drop w r) ≡ drop (w + p) r = drop-drop p w r in
+  let R : List ℕ = take (K - w - p) (drop (w + p) r) in
+  let f5 : digits_len R ≡ q = digits-take (K - w - p) (drop (w + p) r) ∙ omega in
+  let f6 : drop q R ≡ take (K - w - p - q) (drop q (drop (w + p) r)) = drop-take q (K - w - p) (drop (w + p) r) in
+  let f7 : drop q (drop (w + p) r) ≡ drop (w + p + q) r = drop-drop q (w + p) r in
+  let f8 : K - w - p - q ≡ x = omega in
+  let f9 : is_some (exponent (take x (drop (w + p + q) r))) ≡ true = exp-take (drop (w + p + q) r) in
+  let l1 : length (take w T) ≡ w = length-take w T ∙ omega (length-take K r, digits-le r) in
+  let l2 : length (take q R) ≡ q =
+    length-take q R ∙ omega (length-take (K - w - p) (drop (w + p) r), length-drop (w + p) r, digits-le (drop (w + p) r)) in
+  let lt : ltb 0 (w + q) ≡ true = grind only (pos) in
+  rw (f1, f2, f3, f4, f5, f6, f7, f8, l1, l2, lt) (scaled-some (take w T) (take q R) _ f9)
+
+pub spells-take : (word l : List ℕ) → starts word l ≡ true → spells word (take (length word) l) ≡ true
+spells-take [] _ _ = refl
+spells-take (_ ∷ _) [] h = absurd (grind only (h))
+spells-take (w ∷ word) (b ∷ l) h =
+  let one : eqb (to_ascii_lowercase b) w ≡ true = grind only (h) in
+  let two : starts word l ≡ true = grind only (h) in
+  rw one (spells-take word l two)
+
+pub ufo-number : (f : Format) (X : List ℕ) → is_some (number X) ≡ true → is_some (unsigned_float_of f X) ≡ true
+ufo-number f X h = go (number X) refl
+  where
+    go : (o : Option Number) → number X ≡ o → is_some (unsigned_float_of f X) ≡ true
+    go (some _) e = rw e refl
+    go none e = absurd (grind only (rw e at h))
+
+pub ufo-named : (f : Format) (X : List ℕ) → is_some (named X) ≡ true → is_some (unsigned_float_of f X) ≡ true
+ufo-named f X h = go (number X) refl
+  where
+    go : (o : Option Number) → number X ≡ o → is_some (unsigned_float_of f X) ≡ true
+    go (some _) e = rw e refl
+    go none e = rw e h
+
+pub named-take : (f : Format) (r : List ℕ) → 0 < named_len r → is_some (unsigned_float_of f (take (named_len r) r)) ≡ true
+named-take f r pos = one (starts infinity_word r) refl
+  where
+    three : starts infinity_word r ≡ false → starts inf_word r ≡ false → (c : Bool) → starts nan_word r ≡ c
+        → is_some (unsigned_float_of f (take (named_len r) r)) ≡ true
+    three a b true e =
+      let n : named_len r ≡ 3 = grind only (a, b, e) in
+      let sp : spells nan_word (take 3 r) ≡ true = spells-take nan_word r e in
+      rw n (ufo-named f (take 3 r) (grind (sp)))
+    three a b false e = absurd (grind only (a, b, e, pos))
+    two : starts infinity_word r ≡ false → (c : Bool) → starts inf_word r ≡ c
+        → is_some (unsigned_float_of f (take (named_len r) r)) ≡ true
+    two a true e =
+      let n : named_len r ≡ 3 = grind only (a, e) in
+      let sp : spells inf_word (take 3 r) ≡ true = spells-take inf_word r e in
+      rw n (ufo-named f (take 3 r) (grind (sp)))
+    two a false e = three a e (starts nan_word r) refl
+    one : (c : Bool) → starts infinity_word r ≡ c → is_some (unsigned_float_of f (take (named_len r) r)) ≡ true
+    one true e =
+      let n : named_len r ≡ 8 = grind only (e) in
+      let sp : spells infinity_word (take 8 r) ≡ true = spells-take infinity_word r e in
+      rw n (ufo-named f (take 8 r) (grind (sp)))
+    one false e = two e (starts inf_word r) refl
+
+pub fo-some : (f : Format) (T : List ℕ) → is_some (unsigned_float_of f (without_sign T)) ≡ true
+    → is_some (float_of f T) ≡ true
+unfolding float_of
+fo-some f T h = go (unsigned_float_of f (without_sign T)) refl
+  where
+    go : (o : Option Float) → unsigned_float_of f (without_sign T) ≡ o → is_some (float_of f T) ≡ true
+    go (some _) e = rw e refl
+    go none e = absurd (grind only (rw e at h))
+
+-- What `float_len` measures, `float_of` reads.
+pub float-valid : (f : Format) (t : List ℕ) (n : ℕ) → float_len t ≡ some n → (x : Float) × (float_of f (take n t) ≡ some x)
+float-valid f t n h = found-some (float_of f (take n t)) (fo-some f (take n t) (go (number_len (drop (sign_len t) t)) refl))
+  where
+    go : (o : Option ℕ) → number_len (drop (sign_len t) t) ≡ o
+        → is_some (unsigned_float_of f (without_sign (take n t))) ≡ true
+    go (some k) e =
+      let h2 : some (sign_len t + k) ≡ some n = rw e at h in
+      let nis : n ≡ sign_len t + k = grind only (h2) in
+      let ws : without_sign (take n t) ≡ take (n - sign_len t) (drop (sign_len t) t) = ws-take n t (omega only (nis)) in
+      let nk : n - sign_len t ≡ k = omega only (nis) in
+      let r : List ℕ = drop (sign_len t) t in
+      let w : ℕ = digits_len r in
+      let p : ℕ = cond (begins point (drop w r)) 1 0 in
+      let q : ℕ = digits_len (drop (w + p) r) in
+      let pos : 0 < w + q = grind only (e) in
+      let kK : k ≡ w + p + q + exponent_len (drop (w + p + q) r) = grind only (e) in
+      rw (ws, nk, kK) (ufo-number f (take (w + p + q + exponent_len (drop (w + p + q) r)) r) (number-take r pos))
+    go none e =
+      let h2 = rw e at h in
+      let pos : 0 < named_len (drop (sign_len t) t) = grind only (h2) in
+      let nis : n ≡ sign_len t + named_len (drop (sign_len t) t) = grind only (h2) in
+      let ws : without_sign (take n t) ≡ take (n - sign_len t) (drop (sign_len t) t) = ws-take n t (omega only (nis)) in
+      let nk : n - sign_len t ≡ named_len (drop (sign_len t) t) = omega only (nis) in
+      rw (ws, nk) (named-take f (drop (sign_len t) t) pos)

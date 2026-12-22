@@ -1,0 +1,112 @@
+-- Copyright 2026 The fast-float2-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The scanner gives the lengths of the definition.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Scan ⦃this_target : ThisTarget⦄ where
+
+from Rattle.fast_float2.crate.needs use
+    scan-digits_from-loop-i-preserved-goal, scan-digits_from-returns-goal, scan-is_at-returns-goal,
+    scan-exponent_at-returns-goal, scan-float_len-returns-then-digits-gt0-goal, scan-exponent_at-returns-then-d-gt0-goal, scan-starts_at-loop-k-preserved-goal, scan-starts_at-returns-then-len-len-goal, scan-starts_at-returns-then-to_ascii_lowercase-word-goal
+from Rattle.fast_float2.crate.proofs.Lists use
+    begins-next, begins-past, digits-next, digits-past, exponent-next, float_len-number, exponent-past, starts-done, starts-next,
+    starts-short
+from RattleGenerated.Prelude use
+    Bool, List, Some, [], cond, drop, eqb, false, inl, inr, length, true, ℕ, ◌&&◌, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≤◌, ◌⊎◌
+from native.List use drop-drop, length-drop
+from Rattle.core.specs.Numbers.FloatText use point
+from Rattle.fast_float2.specs use begins, digits_len, sign_len
+from std.Path use ap, refl, sym, ◌∙◌
+
+pub scan-is_at-returns {𝓁} : scan-is_at-returns-goal {𝓁}
+scan-is_at-returns known = elim known.after-if-at-len.branch [
+  | inl way ↦
+      grind (begins-next known.args.s.now known.args.at way.element-s.value known.args.byte way.element-s.is,
+        way.value-is, way.if-s-byte.is)
+  | inr way ↦ elim way.not-then-at-len.branch [
+      | inl w2 ↦
+          grind (begins-past known.args.s.now known.args.at known.args.byte
+              (omega (w2.if-at-len.is, known.len.ensures.value)), way.value-is)
+      | inr w2 ↦
+          grind (begins-next known.args.s.now known.args.at w2.element-s.value known.args.byte w2.element-s.is,
+            way.value-is, w2.if-s-byte.is)
+    ]
+]
+
+pub scan-digits_from-loop-i-preserved {𝓁} : scan-digits_from-loop-i-preserved-goal {𝓁}
+scan-digits_from-loop-i-preserved known =
+  let step = digits-next known.args.s.now known.loop-i.i known.element-s.value known.element-s.is in
+  ( omega (known.loop-i.invariant.0, known.i.is)
+  , omega (known.i.is, known.if-i-len.is, known.len.ensures.value)
+  , grind (known.loop-i.invariant.2, step, known.i.is, known.is_ascii_digit.ensures.value, known.if-is_ascii_digit.is) )
+
+pub scan-digits_from-returns {𝓁} : scan-digits_from-returns-goal {𝓁}
+scan-digits_from-returns known = elim known.not-then-i-len.branch [
+  | inl way ↦
+      grind (known.loop-i.invariant.2,
+        digits-past known.args.s.now known.loop-i.i (omega (way.if-i-len.is, known.len.ensures.value)))
+  | inr way ↦
+      grind (known.loop-i.invariant.2,
+        digits-next known.args.s.now known.loop-i.i way.element-s.value way.element-s.is,
+        way.is_ascii_digit.ensures.value, way.if-is_ascii_digit.is)
+]
+
+pub scan-starts_at-returns-then-len-len {𝓁} : scan-starts_at-returns-then-len-len-goal {𝓁}
+scan-starts_at-returns-then-len-len known =
+  let ld = length-drop known.args.from known.args.s.now in
+  sym (starts-short known.args.word.now (drop known.args.from known.args.s.now)
+    (omega (ld, known.if-len-len.is, known.len.ensures.value, known.len-2.ensures.value)))
+
+pub scan-starts_at-returns-then-to_ascii_lowercase-word {𝓁} : scan-starts_at-returns-then-to_ascii_lowercase-word-goal {𝓁}
+scan-starts_at-returns-then-to_ascii_lowercase-word known =
+  let step = starts-next known.args.word.now known.args.s.now known.loop-k.k (known.args.from + known.loop-k.k)
+    known.element-word.value known.element-s.value known.element-word.is known.element-s.is in
+  grind (known.loop-k.invariant.2, step, known.to_ascii_lowercase.ensures.value, known.if-to_ascii_lowercase-word.is)
+
+pub scan-starts_at-loop-k-preserved {𝓁} : scan-starts_at-loop-k-preserved-goal {𝓁}
+scan-starts_at-loop-k-preserved known =
+  let step = starts-next known.args.word.now known.args.s.now known.loop-k.k (known.args.from + known.loop-k.k)
+    known.element-word.value known.element-s.value known.element-word.is known.element-s.is in
+  let next : known.args.from + known.loop-k.k + 1 ≡ known.args.from + known.k.result = omega (known.k.is) in
+  ( omega (known.k.is, known.loop-k-test.is, known.len-3.ensures.value)
+  , known.loop-k.invariant.1
+  , known.loop-k.invariant.2 ∙ step
+      ∙ grind (known.to_ascii_lowercase.ensures.value, known.if-to_ascii_lowercase-word.is, known.k.is, next) )
+
+pub scan-exponent_at-returns-then-d-gt0 {𝓁} : scan-exponent_at-returns-then-d-gt0-goal {𝓁}
+scan-exponent_at-returns-then-d-gt0 known =
+  grind (exponent-next known.args.s.now known.args.at known.element-s.value known.element-s.is,
+    known.to_ascii_lowercase.ensures.value, known.if-to_ascii_lowercase-eq101.is, known.if-d-gt0.is,
+    known.sign_at-sign.ensures.value, known.digits_from-end.ensures.value, known.d.is)
+
+pub scan-exponent_at-returns {𝓁} : scan-exponent_at-returns-goal {𝓁}
+scan-exponent_at-returns known = elim known.after-if-at-len.branch [
+  | inl way ↦
+      grind (exponent-next known.args.s.now known.args.at way.element-s.value way.element-s.is,
+        way.to_ascii_lowercase.ensures.value, way.if-to_ascii_lowercase-eq101.is, way.if-d-gt0.is,
+        way.sign_at-sign.ensures.value, way.digits_from-end.ensures.value, way.d.is)
+  | inr way ↦ elim way.not-then-at-len.branch [
+      | inl w2 ↦ sym (exponent-past known.args.s.now known.args.at (omega (w2.if-at-len.is, known.len.ensures.value)))
+      | inr w2 ↦
+          grind (exponent-next known.args.s.now known.args.at w2.element-s.value w2.element-s.is,
+            w2.to_ascii_lowercase.ensures.value, w2.if-to_ascii_lowercase-eq101.is)
+    ]
+]
+
+pub scan-float_len-returns-then-digits-gt0 {𝓁} : scan-float_len-returns-then-digits-gt0-goal {𝓁}
+scan-float_len-returns-then-digits-gt0 known =
+  let t : List ℕ = known.args.s.now in
+  let sg : ℕ = known.sign_at-sign.result in
+  let we : ℕ = known.digits_from-whole_end.result in
+  let s1 : sg ≡ sign_len t = known.sign_at-sign.ensures.value in
+  let s2 : we ≡ sign_len t + digits_len (drop (sign_len t) t) =
+    known.digits_from-whole_end.ensures.value ∙ ap (λ v. v + digits_len (drop v t)) s1 in
+  let s3 : known.if-is_at.point ≡ cond (begins point (drop we t)) 1 0 =
+    elim known.if-is_at.branch [
+      | inl way ↦ grind (way.point-is, way.if-is_at.is, known.is_at.ensures.value)
+      | inr way ↦ grind (way.point-is, way.if-is_at.is, known.is_at.ensures.value)
+    ] in
+  sym (float_len-number t we known.if-is_at.point known.digits_from-fraction_end.result known.exponent_at.result s2 s3
+    known.digits_from-fraction_end.ensures.value known.exponent_at.ensures.value
+    (omega (known.if-digits-gt0.is, known.digits.is, s1)))

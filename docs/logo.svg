@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="fast-float2-rattle: a row of digits with a decimal point, read from the left, above a check mark, between brackets">
+  <rect width="128" height="128" rx="28" fill="#16213a"/>
+  <g fill="none" stroke="#4f6fa8" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M26 34 H16 V94 H26"/>
+    <path d="M102 34 H112 V94 H102"/>
+  </g>
+  <g fill="none" stroke="#7fa7ff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M36 44 V54"/>
+    <path d="M46 44 V54"/>
+    <path d="M56 54 H57"/>
+    <path d="M67 44 V54"/>
+    <path d="M77 44 V54"/>
+    <path d="M87 44 V54"/>
+    <path d="M36 66 H84 L92 66"/>
+    <path d="M84 60 L92 66 L84 72"/>
+  </g>
+  <path d="M50 90 L60 100 L79 79" fill="none" stroke="#5fe3a1" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

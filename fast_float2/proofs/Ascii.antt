@@ -1,0 +1,155 @@
+-- Copyright 2026 The fast-float2-rattle Authors
+-- SPDX-License-Identifier: GPL-3.0-only
+
+-- The part of a text that `float_len` measures has only ASCII bytes, so it is UTF-8 and can be read as a `str`.
+
+from Prim.Native.Nat use suc, zero
+from Rattle.core.specs.Numbers.FloatText use point
+from Rattle.core.specs.Text.Char use is_ascii_digit, to_ascii_lowercase
+from Rattle.core.specs.Text.Str use IsAscii
+from Rattle.fast_float2.specs use
+    begins, digits_len, exponent_len, float_len, inf_word, infinity_word, named_len, nan_word, number_len, sign_len,
+    starts
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, drop, eqb, false, length, ltb, take, true, ℕ, ⊤, ◌&&◌, ◌+◌, ◌-◌, ◌<◌,
+    ◌++◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≤◌
+from native.List use get_elem?, take-add, take-take
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- Every byte is below 128.
+abbrev pub AllBelow : List ℕ → Type 0
+AllBelow [] = ⊤
+AllBelow (b ∷ l) = (b < 128) × AllBelow l
+
+pub ab-take : (k : ℕ) (l : List ℕ) → AllBelow l → AllBelow (take k l)
+ab-take zero _ _ = tt
+ab-take (suc _) [] _ = tt
+ab-take (suc k) (_ ∷ l) h = (h.0, ab-take k l h.1)
+
+pub ab-append : (a b : List ℕ) → AllBelow a → AllBelow b → AllBelow (a ++ b)
+ab-append [] _ _ hb = hb
+ab-append (_ ∷ a) b ha hb = (ha.0, ab-append a b ha.1 hb)
+
+pub ab-split : (a b : ℕ) (l : List ℕ) → AllBelow (take a l) → AllBelow (take b (drop a l)) → AllBelow (take (a + b) l)
+ab-split a b l one two = subst AllBelow (sym (take-add a b l)) (ab-append (take a l) (take b (drop a l)) one two)
+
+pub ascii-of : (l : List ℕ) → AllBelow l → IsAscii l
+ascii-of [] _ _ _ below _ = absurd (omega only (below))
+ascii-of (x ∷ _) h zero byte _ found = grind only (found, h.0)
+ascii-of (_ ∷ l) h (suc i) byte below found = ascii-of l h.1 i byte (omega only (below)) found
+
+pub lower-small : (b c : ℕ) → to_ascii_lowercase b ≡ c → c < 128 → b < 128
+lower-small b c e small = grind (e, small)
+
+pub ab-digits : (l : List ℕ) → AllBelow (take (digits_len l) l)
+ab-digits [] = tt
+ab-digits (b ∷ l) = go (is_ascii_digit b) refl (ab-digits l)
+  where
+    go : (c : Bool) → is_ascii_digit b ≡ c → AllBelow (take (digits_len l) l) → AllBelow (take (digits_len (b ∷ l)) (b ∷ l))
+    go true e rest =
+      let n : digits_len (b ∷ l) ≡ suc (digits_len l) = grind (e) in
+      subst (λ k. AllBelow (take k (b ∷ l))) (sym n) (grind (e), rest)
+    go false e _ =
+      let n : digits_len (b ∷ l) ≡ 0 = grind (e) in
+      subst (λ k. AllBelow (take k (b ∷ l))) (sym n) tt
+
+pub ab-sign : (l : List ℕ) → AllBelow (take (sign_len l) l)
+ab-sign [] = tt
+ab-sign (b ∷ l) = go (eqb b 45 || eqb b 43) refl
+  where
+    go : (c : Bool) → (eqb b 45 || eqb b 43) ≡ c → AllBelow (take (sign_len (b ∷ l)) (b ∷ l))
+    go true e =
+      let n : sign_len (b ∷ l) ≡ 1 = grind (e) in
+      subst (λ k. AllBelow (take k (b ∷ l))) (sym n) (grind (e), tt)
+    go false e =
+      let n : sign_len (b ∷ l) ≡ 0 = grind (e) in
+      subst (λ k. AllBelow (take k (b ∷ l))) (sym n) tt
+
+pub ab-point : (l : List ℕ) → AllBelow (take (cond (begins point l) 1 0) l)
+ab-point [] = tt
+ab-point (b ∷ l) = go (eqb b 46) refl
+  where
+    go : (c : Bool) → eqb b 46 ≡ c → AllBelow (take (cond (begins point (b ∷ l)) 1 0) (b ∷ l))
+    go true e =
+      let n : cond (begins point (b ∷ l)) 1 0 ≡ 1 = grind (e) in
+      subst (λ k. AllBelow (take k (b ∷ l))) (sym n) (grind (e), tt)
+    go false e =
+      let n : cond (begins point (b ∷ l)) 1 0 ≡ 0 = grind (e) in
+      subst (λ k. AllBelow (take k (b ∷ l))) (sym n) tt
+
+pub ab-exponent : (l : List ℕ) → AllBelow (take (exponent_len l) l)
+ab-exponent [] = tt
+ab-exponent (m ∷ r) =
+  go (eqb (to_ascii_lowercase m) 101 && ltb 0 (digits_len (drop (sign_len r) r))) refl
+    (ab-split (sign_len r) (digits_len (drop (sign_len r) r)) r (ab-sign r) (ab-digits (drop (sign_len r) r)))
+  where
+    go : (c : Bool) → (eqb (to_ascii_lowercase m) 101 && ltb 0 (digits_len (drop (sign_len r) r))) ≡ c
+        → AllBelow (take (sign_len r + digits_len (drop (sign_len r) r)) r)
+        → AllBelow (take (exponent_len (m ∷ r)) (m ∷ r))
+    go true e rest =
+      let n : exponent_len (m ∷ r) ≡ suc (sign_len r + digits_len (drop (sign_len r) r)) = grind (e) in
+      subst (λ k. AllBelow (take k (m ∷ r))) (sym n)
+        (lower-small m 101 (grind (e)) (omega), rest)
+    go false e _ =
+      let n : exponent_len (m ∷ r) ≡ 0 = grind (e) in
+      subst (λ k. AllBelow (take k (m ∷ r))) (sym n) tt
+
+pub ab-starts : (word l : List ℕ) → AllBelow word → starts word l ≡ true → AllBelow (take (length word) l)
+ab-starts [] _ _ _ = tt
+ab-starts (_ ∷ _) [] _ _ = tt
+ab-starts (w ∷ word) (b ∷ l) aw h =
+  (lower-small b w (grind (h)) aw.0, ab-starts word l aw.1 (grind (h)))
+
+all-inf : AllBelow inf_word
+all-inf = (omega, (omega, (omega, tt)))
+
+all-infinity : AllBelow infinity_word
+all-infinity = (omega, (omega, (omega, (omega, (omega, (omega, (omega, (omega, tt))))))))
+
+all-nan : AllBelow nan_word
+all-nan = (omega, (omega, (omega, tt)))
+
+pub ab-named : (l : List ℕ) → AllBelow (take (named_len l) l)
+ab-named l = one (starts infinity_word l) refl
+  where
+    two : (c d : Bool) → starts inf_word l ≡ c → starts nan_word l ≡ d → starts infinity_word l ≡ false
+        → AllBelow (take (named_len l) l)
+    two true _ e _ f =
+      let n : named_len l ≡ 3 = grind (e, f) in
+      subst (λ k. AllBelow (take k l)) (sym n) (ab-starts inf_word l all-inf e)
+    two false true e g f =
+      let n : named_len l ≡ 3 = grind (e, g, f) in
+      subst (λ k. AllBelow (take k l)) (sym n) (ab-starts nan_word l all-nan g)
+    two false false e g f =
+      let n : named_len l ≡ 0 = grind (e, g, f) in
+      subst (λ k. AllBelow (take k l)) (sym n) tt
+    one : (c : Bool) → starts infinity_word l ≡ c → AllBelow (take (named_len l) l)
+    one true f =
+      let n : named_len l ≡ 8 = grind (f) in
+      subst (λ k. AllBelow (take k l)) (sym n) (ab-starts infinity_word l all-infinity f)
+    one false f = two (starts inf_word l) (starts nan_word l) refl refl f
+
+-- What `float_len` measures is ASCII.
+pub ab-float : (t : List ℕ) (n : ℕ) → float_len t ≡ some n → AllBelow (take n t)
+ab-float t n found = go (number_len (drop (sign_len t) t)) refl found
+  where
+    go : (o : Option ℕ) → number_len (drop (sign_len t) t) ≡ o → float_len t ≡ some n → AllBelow (take n t)
+    go (some m) e f =
+      let r : List ℕ = drop (sign_len t) t in
+      let w : ℕ = digits_len r in
+      let p : ℕ = cond (begins point (drop w r)) 1 0 in
+      let q : ℕ = digits_len (drop (w + p) r) in
+      let x : ℕ = exponent_len (drop (w + p + q) r) in
+      let mis : m ≡ w + p + q + x = grind (e) in
+      let nis : n ≡ sign_len t + m = grind (e, f) in
+      let body : AllBelow (take (w + p + q + x) r) =
+        ab-split (w + p + q) x r
+          (ab-split (w + p) q r (ab-split w p r (ab-digits r) (ab-point (drop w r))) (ab-digits (drop (w + p) r)))
+          (ab-exponent (drop (w + p + q) r)) in
+      subst (λ k. AllBelow (take k t)) (sym (nis ∙ ap (λ v. sign_len t + v) mis))
+        (ab-split (sign_len t) (w + p + q + x) t (ab-sign t) body)
+    go none e f =
+      let r : List ℕ = drop (sign_len t) t in
+      let nis : n ≡ sign_len t + named_len r = grind (e, f) in
+      subst (λ k. AllBelow (take k t)) (sym nis) (ab-split (sign_len t) (named_len r) t (ab-sign t) (ab-named r))
